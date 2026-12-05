@@ -7,6 +7,7 @@ import {
   DESIGNATED_ADMIN_EMAIL,
   DESIGNATED_ADMIN_UID,
   hasRolePermission,
+  mapStaffError,
 } from '@/lib/rbac';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,5 +79,15 @@ describe('Admin RBAC Permission Matrix', () => {
       ),
     ).toBe(false);
     expect(canShowAdminSwitchButton(null, true)).toBe(false);
+  });
+
+  it('maps undeployed Edge Function FunctionsFetchError to actionable Path C / deploy guidance', () => {
+    const err = Object.assign(new Error('Failed to send a request to the Edge Function'), {
+      code: 'FunctionsFetchError',
+    });
+    expect(mapStaffError(err)).toMatch(/not deployed yet/i);
+    expect(mapStaffError({ message: 'Failed to send a request to the Edge Function' })).toMatch(
+      /Link Existing Account/i,
+    );
   });
 });

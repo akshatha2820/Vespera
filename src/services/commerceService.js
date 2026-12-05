@@ -350,10 +350,18 @@ async function invokeManageStaff(payload) {
     if (error?.context && typeof error.context.json === 'function') {
       parsedErr = await error.context.json().catch(() => null);
     }
-    const code = parsedErr?.code ? `${parsedErr.code}: ` : '';
-    const msg = parsedErr?.error || error.message || 'manage-staff Edge Function call failed';
-    const wrapped = new Error(`${code}${msg}`);
-    wrapped.code = parsedErr?.code || error.name;
+    const statusCode = error?.context?.status;
+    const rawCode =
+      parsedErr?.code ||
+      (statusCode === 404 ? 'FunctionsFetchError' : error.name) ||
+      '';
+    const codePrefix = rawCode ? `${rawCode}: ` : '';
+    const msg =
+      parsedErr?.error ||
+      (statusCode === 404 ? 'manage-staff Edge Function not deployed (404)' : error.message) ||
+      'manage-staff Edge Function call failed';
+    const wrapped = new Error(`${codePrefix}${msg}`);
+    wrapped.code = rawCode;
     throw wrapped;
   }
   if (data?.error) {

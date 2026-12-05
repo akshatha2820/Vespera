@@ -115,7 +115,9 @@ export function validateStaffPasswordStrength(password) {
  * Maps backend/RPC/Auth error codes into plain-language guidance (§6.3).
  */
 export function mapStaffError(err) {
-  const raw = String(err?.message || err || '');
+  const rawCode = String(err?.code || err?.name || '');
+  const rawMsg = String(err?.message || err || '');
+  const raw = `${rawCode} ${rawMsg}`.trim();
   if (!raw) return 'Unable to complete this staff action. Please try again.';
 
   if (raw.includes('CUSTOMER_ACCOUNT_CONFLICT')) {
@@ -151,7 +153,7 @@ export function mapStaffError(err) {
   if (raw.includes('RATE_LIMITED') || /rate limit|too many requests|429/i.test(raw)) {
     return 'Too many attempts in a short period. Wait a few minutes and try again.';
   }
-  if (/FunctionsFetchError|Failed to fetch|not deployed|404/i.test(raw)) {
+  if (/FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw)) {
     return 'Creation service is unreachable or not deployed yet. Use "Link Existing Account (Path C)" or ask the owner to deploy manage-staff.';
   }
   if (raw.includes('EMAIL_DELIVERY_FAILED') || /smtp|mailer|email delivery/i.test(raw)) {

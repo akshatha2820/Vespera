@@ -7,7 +7,7 @@
 
 ## Latest Test Results (2026-12-05 — Phase 3 M3–M8 Complete)
 - `npm run lint`: **Passed** (`0` errors, `0` warnings)
-- `npm test`: **Passed** (`15` test files, `59` tests passed)
+- `npm test`: **Passed** (`15` test files, `60` tests passed)
   - [auth_resilience.test.jsx](file:///c:/Vespera/tests/auth_resilience.test.jsx) (`3/3`): non-blocking `TOKEN_REFRESHED`/same-user refreshes (`loading` stays `false`), `getSession` boot timeout recovery (`8_000ms`), background permission timeout preservation & `TOKEN_REFRESH_FAILED` cleanup.
   - [database_sql.test.js](file:///c:/Vespera/tests/database_sql.test.js) (`5/5`): 52 numbered sections, zero `DROP TABLE`/`DROP SCHEMA`, RLS enabled & policies defined for every table, Phase 3 & Section 51–52 functions/guards (`link_existing_auth_user_to_staff`, `create_staff_profile_record`, `guard_profile_direct_mutation`, `revoke_staff_sessions`, `delete_unused_staff_account`), Storage buckets/policies.
   - [rbac.test.js](file:///c:/Vespera/tests/rbac.test.js) (`5/5`): RBAC permission matrix parity & designated Admin switch helper (`canShowAdminSwitchButton`).
