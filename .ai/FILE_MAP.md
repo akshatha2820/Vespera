@@ -3,7 +3,7 @@
 - `database/database_setup.sql` — Consolidated 52-section Supabase schema, RLS, Storage, functions (`Sections 1–30` P1, `31–41` P2, `42–52` P3 & Staff Lifecycle)
 - `docs/SUPABASE_MANUAL_SETUP.md`, `docs/PHASE2_AUDIT.md`, `docs/PHASE2_SETUP_GUIDE.md`, `docs/PHASE2_DB_VERIFICATION.md`, `docs/PHASE3_AUDIT.md`, `docs/PHASE3_SETUP_GUIDE.md`, `docs/PHASE3_PERMISSION_TESTS.md`, `docs/STAFF_CREATION_DIAGNOSIS.md`, `docs/STAFF_CREATION_SETUP_GUIDE.md`
 - `public/`: `robots.txt`, `sitemap.xml`, `assets/`
-- `package.json`, `vite.config.js`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
+- `package.json`, `vite.config.js`, `vercel.json`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
 - `src/App.jsx`, `src/AdminRoutes.jsx`, `src/main.jsx`, `src/index.css`, `src/styles/tokens.css`, `src/styles/tokens.js`
 - `src/lib/`: `supabase.js`, `rbac.js`, `queryCache.js`, `schemas.js`, `paymentAdapter.js`
 - `src/utils/`: `format.js`, `price.js`, `validation.js`, `indianStates.js`, `search.js`

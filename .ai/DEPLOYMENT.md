@@ -14,5 +14,7 @@ Frontend `.env` / `.env.local`:
 - Runtime env vars provided automatically by Supabase (never stored in repository): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 - Optional secret: `ALLOWED_ORIGINS` (comma-separated production origins for CORS).
 
-## 4. Build & CI
+## 4. Build, CI & Vercel Hosting
 - `npm run lint` · `npm test` · `npm run build` (outputs static Vite bundle to `dist/`).
+- [vercel.json](file:///c:/Vespera/vercel.json) pins `framework: "vite"`, `outputDirectory: "dist"`, and SPA fallback rewrites to `/index.html` so direct navigation/refresh on `/admin/*`, `/staff/*`, and storefront routes never triggers Vercel `404 NOT_FOUND`.
+- Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel Project Settings -> Environment Variables before expecting live data on Vercel.
