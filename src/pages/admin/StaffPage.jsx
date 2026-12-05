@@ -40,10 +40,13 @@ export function StaffPage() {
     setError(null);
     try {
       const data = await listStaffAndRoles();
-      setStaff(data.staff);
-      setRoles(data.roles);
-      setPermissions(data.permissions);
-      setRolePermissions(data.rolePermissions);
+      setStaff(data.staff ?? []);
+      setRoles(data.roles ?? []);
+      setPermissions(data.permissions ?? []);
+      setRolePermissions(data.rolePermissions ?? []);
+      if (data.partialError) {
+        setError(data.partialError);
+      }
     } catch (err) {
       setError(mapStaffError(err));
     } finally {
@@ -236,6 +239,9 @@ export function StaffPage() {
         open={addOpen}
         onClose={() => setAddOpen(false)}
         roles={roles}
+        rolesLoading={loading}
+        rolesError={error}
+        onRetryRoles={load}
         permissions={permissions}
         rolePermissions={rolePermissions}
         onCreated={load}

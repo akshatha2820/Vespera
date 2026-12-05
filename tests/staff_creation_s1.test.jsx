@@ -16,12 +16,14 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 
 const mockListStaffAndRoles = vi.fn();
+const mockListAdminRoles = vi.fn();
 const mockLinkExistingStaffAccount = vi.fn();
 const mockSetStaffActiveStatus = vi.fn();
 const mockGetStaffDetail = vi.fn();
 
 vi.mock('@/services/commerceService', () => ({
   listStaffAndRoles: (...args) => mockListStaffAndRoles(...args),
+  listAdminRoles: (...args) => mockListAdminRoles(...args),
   linkExistingStaffAccount: (...args) => mockLinkExistingStaffAccount(...args),
   setStaffActiveStatus: (...args) => mockSetStaffActiveStatus(...args),
   getStaffDetail: (...args) => mockGetStaffDetail(...args),
@@ -33,6 +35,7 @@ vi.mock('@/services/commerceService', () => ({
 describe('Staff Creation Milestone S1 — RBAC Lock, Error Mapping, Path C & Forced Reset', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockListAdminRoles.mockResolvedValue([]);
     mockListStaffAndRoles.mockResolvedValue({
       staff: [
         {
@@ -214,5 +217,36 @@ describe('Staff Creation Milestone S1 — RBAC Lock, Error Mapping, Path C & For
     expect(
       await screen.findByRole('heading', { name: /Access Revoked or Unassigned/i }),
     ).toBeInTheDocument();
+  });
+
+  it('fetches fallback roles via listAdminRoles if initial list is empty without wiping typed input', async () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 'admin-1', email: 'akshatha2820@gmail.com' },
+      isMasterAdmin: true,
+      can: () => true,
+    });
+    mockListStaffAndRoles.mockResolvedValueOnce({
+      staff: [],
+      roles: [],
+      permissions: [],
+      rolePermissions: [],
+    });
+    mockListAdminRoles.mockResolvedValueOnce([
+      { id: '11111111-1111-4111-8111-111111111112', slug: 'store_manager', name: 'Store Manager' },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <StaffPage />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Add Staff/i }));
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Aarav Sen' } });
+
+    expect(await screen.findByRole('option', { name: 'Store Manager' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Full Name/i)).toHaveValue('Aarav Sen');
   });
 });

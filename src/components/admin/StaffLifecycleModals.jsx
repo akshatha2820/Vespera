@@ -32,6 +32,7 @@ import {
   getStaffDetail,
   inviteStaffMember,
   linkExistingStaffAccount,
+  listAdminRoles,
   resendStaffInvite,
   resetStaffTempPassword,
   setStaffActiveWithRevoke,
@@ -196,24 +197,56 @@ export function OneTimeCredentialsModal({ credentials, onClose }) {
 export function AddStaffModal({
   open,
   onClose,
-  roles,
-  permissions,
-  rolePermissions,
+  roles = [],
+  rolesLoading = false,
+  rolesError = null,
+  onRetryRoles,
+  permissions = [],
+  rolePermissions = [],
   onCreated,
   onCredentialsIssued,
 }) {
   const { isMasterAdmin, can } = useAuth();
   const { pushToast } = useToast();
+  const [fallbackRoles, setFallbackRoles] = useState([]);
+  const [fetchingFallbackRoles, setFetchingFallbackRoles] = useState(false);
+  const [fallbackRolesError, setFallbackRolesError] = useState(null);
+
+  const effectiveRoles = roles.length > 0 ? roles : fallbackRoles;
+
+  useEffect(() => {
+    if (!open || roles.length > 0 || typeof listAdminRoles !== 'function') return;
+    let active = true;
+    setFetchingFallbackRoles(true);
+    setFallbackRolesError(null);
+    Promise.resolve(listAdminRoles())
+      .then((rows) => {
+        if (active && Array.isArray(rows)) {
+          setFallbackRoles(rows);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setFallbackRolesError(mapStaffError(err));
+        }
+      })
+      .finally(() => {
+        if (active) setFetchingFallbackRoles(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, roles.length]);
 
   const assignableRoles = useMemo(
     () =>
-      roles.filter((r) => {
+      effectiveRoles.filter((r) => {
         if (isMasterAdmin) return true;
         if (r.slug === 'master_admin') return false;
         const rpList = computeRolePermissionList(r, permissions, rolePermissions);
         return rpList.every((p) => can(p.resource, p.action));
       }),
-    [roles, permissions, rolePermissions, isMasterAdmin, can],
+    [effectiveRoles, permissions, rolePermissions, isMasterAdmin, can],
   );
 
   const defaultRoleId = useMemo(() => {
@@ -247,7 +280,6 @@ export function AddStaffModal({
       setFullName('');
       setEmail('');
       setPhone('');
-      setRoleId(defaultRoleId);
       setNotes('');
       setForceReset(true);
       setCustomerConflict(false);
@@ -257,7 +289,14 @@ export function AddStaffModal({
       setOvExpiresAt('');
       setFormError(null);
     }
-  }, [open, defaultRoleId]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!roleId || !assignableRoles.some((r) => r.id === roleId)) {
+      setRoleId(defaultRoleId);
+    }
+  }, [open, defaultRoleId, assignableRoles, roleId]);
 
   const selectedRole = useMemo(
     () => assignableRoles.find((r) => r.id === roleId) ?? null,
@@ -548,6 +587,13 @@ export function AddStaffModal({
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}
               >
+                <option value="" disabled>
+                  {rolesLoading || fetchingFallbackRoles
+                    ? 'Loading roles…'
+                    : assignableRoles.length === 0
+                      ? 'No assignable roles available'
+                      : 'Select a staff role…'}
+                </option>
                 {assignableRoles.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}
@@ -555,6 +601,32 @@ export function AddStaffModal({
                 ))}
               </Select>
             </div>
+
+            {!rolesLoading && !fetchingFallbackRoles && assignableRoles.length === 0 && (
+              <div
+                role="alert"
+                className="rounded-sm border border-semantic-warning/50 bg-semantic-warning/10 p-3 text-xs text-ink space-y-2"
+              >
+                <p className="font-semibold">No staff roles loaded for assignment.</p>
+                <p className="text-ink-muted">
+                  {rolesError || fallbackRolesError
+                    ? rolesError || fallbackRolesError
+                    : effectiveRoles.length === 0
+                      ? 'No rows were returned from public.admin_roles. Verify database_setup.sql Sections 29 & 44 have been run and your active staff profile can read admin_roles.'
+                      : 'None of the available roles fall within your current staff permissions.'}
+                </p>
+                {onRetryRoles && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void onRetryRoles()}
+                  >
+                    Retry Loading Roles
+                  </Button>
+                )}
+              </div>
+            )}
 
             <Textarea
               label="Onboarding Note (Optional)"

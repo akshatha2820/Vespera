@@ -205,9 +205,16 @@ export async function uploadBannerImage(file, slot = 'desktop') {
 // ============================================================================
 // STAFF, ROLES, NOTIFICATIONS & ACTIVITY LOGS
 // ============================================================================
+export async function listAdminRoles() {
+  const client = requireSupabase();
+  const { data, error } = await client.from('admin_roles').select('*').order('slug');
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function listStaffAndRoles() {
   const client = requireSupabase();
-  const [staffRes, rolesRes, permsRes, rpRes] = await Promise.all([
+  const [staffOut, rolesOut, permsOut, rpOut] = await Promise.allSettled([
     client
       .from('user_roles')
       .select('*, profile:profiles!user_roles_user_id_fkey(*), role:admin_roles(*)')
@@ -216,15 +223,37 @@ export async function listStaffAndRoles() {
     client.from('permissions').select('*').order('resource'),
     client.from('role_permissions').select('*'),
   ]);
-  if (staffRes.error) throw staffRes.error;
-  if (rolesRes.error) throw rolesRes.error;
-  if (permsRes.error) throw permsRes.error;
-  if (rpRes.error) throw rpRes.error;
+
+  const pickResult = (outcome, label) => {
+    if (outcome.status === 'rejected') {
+      return { data: null, error: outcome.reason ?? new Error(`Failed to load ${label}.`) };
+    }
+    if (outcome.value?.error) {
+      return { data: null, error: outcome.value.error };
+    }
+    return { data: outcome.value?.data ?? [], error: null };
+  };
+
+  const staffRes = pickResult(staffOut, 'staff assignments');
+  const rolesRes = pickResult(rolesOut, 'staff roles');
+  const permsRes = pickResult(permsOut, 'permissions');
+  const rpRes = pickResult(rpOut, 'role permissions');
+
+  if (staffRes.error && rolesRes.error) {
+    throw rolesRes.error || staffRes.error;
+  }
+
   return {
     staff: staffRes.data ?? [],
     roles: rolesRes.data ?? [],
     permissions: permsRes.data ?? [],
     rolePermissions: rpRes.data ?? [],
+    partialError:
+      staffRes.error?.message ||
+      rolesRes.error?.message ||
+      permsRes.error?.message ||
+      rpRes.error?.message ||
+      null,
   };
 }
 
