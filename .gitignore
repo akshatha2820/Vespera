@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+
+# Environment & Secrets (NEVER commit .env files or keys)
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/.temp/
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Coverage & Test caches
+coverage/
+.vitest/

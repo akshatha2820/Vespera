@@ -1,0 +1,23 @@
+# FILE_MAP.md
+
+- `database/database_setup.sql` — Consolidated 52-section Supabase schema, RLS, Storage, functions (`Sections 1–30` P1, `31–41` P2, `42–52` P3 & Staff Lifecycle)
+- `docs/SUPABASE_MANUAL_SETUP.md`, `docs/PHASE2_AUDIT.md`, `docs/PHASE2_SETUP_GUIDE.md`, `docs/PHASE2_DB_VERIFICATION.md`, `docs/PHASE3_AUDIT.md`, `docs/PHASE3_SETUP_GUIDE.md`, `docs/PHASE3_PERMISSION_TESTS.md`, `docs/STAFF_CREATION_DIAGNOSIS.md`, `docs/STAFF_CREATION_SETUP_GUIDE.md`
+- `public/`: `robots.txt`, `sitemap.xml`, `assets/`
+- `package.json`, `vite.config.js`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
+- `src/App.jsx`, `src/AdminRoutes.jsx`, `src/main.jsx`, `src/index.css`, `src/styles/tokens.css`, `src/styles/tokens.js`
+- `src/lib/`: `supabase.js`, `rbac.js`, `queryCache.js`, `schemas.js`, `paymentAdapter.js`
+- `src/utils/`: `format.js`, `price.js`, `validation.js`, `indianStates.js`, `search.js`
+- `src/context/`: `AuthContext.jsx`, `StoreConfigContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `ToastContext.jsx`
+- `src/hooks/`: `useAuth.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`
+- `src/components/auth/`: `ProtectedRoute.jsx`, `CustomerProtectedRoute.jsx`
+- `src/components/layout/`: `AdminLayout.jsx`, `StaffLayout.jsx`
+- `src/components/storefront/`: `ArchFrame.jsx`, `WaveEdge.jsx`, `StoreButton.jsx`, `SectionHeader.jsx`, `RouteMeta.jsx`, `ScrollToTop.jsx`, `ErrorBoundary.jsx`, `StoreLayout.jsx`, `ProductCard.jsx`, `SearchOverlay.jsx`, `MiniCartDrawer.jsx`
+- `src/components/ui/`: `Badge.jsx`, `statusTone.js`, `Button.jsx`, `Card.jsx`, `DataTable.jsx`, `FormFields.jsx`, `Modal.jsx`, `PageHeader.jsx`, `index.js`
+- `src/services/`: `storefrontService.js`, `catalogueService.js`, `operationsService.js`, `commerceService.js`, `staffService.js`
+- `src/pages/`: `LoginPage.jsx`, `NotFoundPage.jsx`
+- `src/pages/storefront/`: `HomePage.jsx`, `CollectionPage.jsx`, `ProductDetailPage.jsx`, `CartPage.jsx`, `WishlistPage.jsx`, `CheckoutPage.jsx`, `OrderConfirmationPage.jsx`, `TrackOrderPage.jsx`, `CustomerSignInPage.jsx`, `AccountPages.jsx`, `AccountAddressesPage.jsx`, `AccountOrdersPage.jsx`, `AccountOrderDetailPage.jsx`, `AccountReviewsPage.jsx`, `StorePlaceholderPages.jsx`
+- `src/pages/admin/`: `DashboardPage.jsx`, `ProductsPage.jsx`, `CategoriesPage.jsx`, `BrandProfilePage.jsx`, `SuppliersPage.jsx`, `InventoryPage.jsx`, `PricingPage.jsx`, `TaxesPage.jsx`, `CouponsPage.jsx`, `OrdersPage.jsx`, `CustomersPage.jsx`, `ReviewsPage.jsx`, `StaffPage.jsx`, `BannersPage.jsx`, `ShippingSettingsPage.jsx`, `StoreSettingsPage.jsx`, `NotificationsPage.jsx`, `ActivityLogsPage.jsx`
+- `src/components/admin/`: `StaffLifecycleModals.jsx`
+- `src/pages/staff/`: `StaffPortalPages.jsx`, `StaffDashboardPage.jsx`, `StaffProfilePage.jsx`, `StaffNotificationsPage.jsx`, `StaffOrdersPage.jsx`, `StaffInventoryPage.jsx`, `StaffProductsPage.jsx`, `StaffCustomersPage.jsx`, `StaffSupportTicketsPage.jsx`, `StaffTasksPage.jsx`, `StaffActivityPage.jsx`, `StaffReportsPage.jsx`
+- `supabase/functions/manage-staff/`: `index.ts`
+- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`

@@ -1,0 +1,501 @@
+import { requireSupabase, uploadStorageObject, getStoragePublicUrl } from '@/lib/supabase';
+import { validateImageFile } from '@/utils/validation';
+import { logAdminAction } from './catalogueService';
+
+// ============================================================================
+// ORDERS & INVOICES
+// ============================================================================
+export async function listOrders() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('orders')
+    .select(
+      `
+      *,
+      items:order_items(*),
+      addresses:order_addresses(*),
+      history:order_status_history(*),
+      invoices:invoices(*)
+    `,
+    )
+    .order('placed_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function updateOrderStatus(orderId, patch) {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('orders')
+    .update(patch)
+    .eq('id', orderId)
+    .select()
+    .single();
+  if (error) throw error;
+  await logAdminAction('order_updated', 'order', orderId, patch);
+  return data;
+}
+
+// ============================================================================
+// CUSTOMERS
+// ============================================================================
+export async function listCustomers() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('customers')
+    .select('*, addresses:customer_addresses(*)')
+    .order('registered_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function fetchCustomerLifetimeValue(customerId) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_customer_lifetime_value', {
+    p_customer_id: customerId,
+  });
+  if (error) throw error;
+  return Number(data ?? 0);
+}
+
+// ============================================================================
+// BRAND PROFILE, STORE & INVOICE SETTINGS, SHIPPING
+// ============================================================================
+export async function getBrandProfile() {
+  const client = requireSupabase();
+  const { data, error } = await client.from('brand_profiles').select('*').limit(1).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function saveBrandProfile(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('brand_profiles').update(payload).eq('id', payload.id).select().single()
+    : await client.from('brand_profiles').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('brand_profile_updated', 'brand_profile', data.id, {
+    brand_name: data.brand_name,
+  });
+  return data;
+}
+
+export async function uploadBrandAsset(file, kind = 'logo') {
+  const errMsg = validateImageFile(file);
+  if (errMsg) throw new Error(errMsg);
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${kind}/${Date.now()}-${safeName}`;
+  await uploadStorageObject('brand-assets', path, file);
+  return { path, publicUrl: getStoragePublicUrl('brand-assets', path) };
+}
+
+export async function getStoreAndInvoiceSettings() {
+  const client = requireSupabase();
+  const [storeRes, invoiceRes] = await Promise.all([
+    client.from('store_settings').select('*').limit(1).maybeSingle(),
+    client.from('invoice_settings').select('*').limit(1).maybeSingle(),
+  ]);
+  if (storeRes.error) throw storeRes.error;
+  if (invoiceRes.error) throw invoiceRes.error;
+  return { storeSettings: storeRes.data, invoiceSettings: invoiceRes.data };
+}
+
+export async function saveStoreSettings(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('store_settings').update(payload).eq('id', payload.id).select().single()
+    : await client.from('store_settings').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('store_settings_updated', 'store_settings', data.id);
+  return data;
+}
+
+export async function saveInvoiceSettings(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('invoice_settings').update(payload).eq('id', payload.id).select().single()
+    : await client.from('invoice_settings').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('invoice_settings_updated', 'invoice_settings', data.id, {
+    is_gst_confirmed: data.is_gst_confirmed,
+  });
+  return data;
+}
+
+export async function listShippingConfig() {
+  const client = requireSupabase();
+  const [zonesRes, rulesRes] = await Promise.all([
+    client.from('shipping_zones').select('*').order('zone_name'),
+    client.from('shipping_rules').select('*, zone:shipping_zones(zone_name)').order('rule_name'),
+  ]);
+  if (zonesRes.error) throw zonesRes.error;
+  if (rulesRes.error) throw rulesRes.error;
+  return { zones: zonesRes.data ?? [], rules: rulesRes.data ?? [] };
+}
+
+export async function saveShippingRule(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('shipping_rules').update(payload).eq('id', payload.id).select().single()
+    : await client.from('shipping_rules').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('shipping_rule_saved', 'shipping_rule', data.id, {
+    rule_name: data.rule_name,
+  });
+  return data;
+}
+
+export async function saveShippingZone(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('shipping_zones').update(payload).eq('id', payload.id).select().single()
+    : await client.from('shipping_zones').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('shipping_zone_saved', 'shipping_zone', data.id, {
+    zone_name: data.zone_name,
+  });
+  return data;
+}
+
+// ============================================================================
+// BANNERS & CONTENT SECTIONS
+// ============================================================================
+export async function listBannersAndContent() {
+  const client = requireSupabase();
+  const [bannersRes, sectionsRes] = await Promise.all([
+    client.from('homepage_banners').select('*').order('display_order'),
+    client.from('content_sections').select('*').order('display_order'),
+  ]);
+  if (bannersRes.error) throw bannersRes.error;
+  if (sectionsRes.error) throw sectionsRes.error;
+  return { banners: bannersRes.data ?? [], sections: sectionsRes.data ?? [] };
+}
+
+export async function saveBanner(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('homepage_banners').update(payload).eq('id', payload.id).select().single()
+    : await client.from('homepage_banners').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('banner_saved', 'homepage_banner', data.id, { title: data.title });
+  return data;
+}
+
+export async function saveContentSection(payload) {
+  const client = requireSupabase();
+  const { data, error } = payload.id
+    ? await client.from('content_sections').update(payload).eq('id', payload.id).select().single()
+    : await client.from('content_sections').insert(payload).select().single();
+  if (error) throw error;
+  await logAdminAction('content_section_saved', 'content_section', data.id, {
+    section_key: data.section_key,
+  });
+  return data;
+}
+
+export async function uploadBannerImage(file, slot = 'desktop') {
+  const errMsg = validateImageFile(file);
+  if (errMsg) throw new Error(errMsg);
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `banners/${slot}-${Date.now()}-${safeName}`;
+  await uploadStorageObject('campaign-images', path, file);
+  return { path, publicUrl: getStoragePublicUrl('campaign-images', path) };
+}
+
+// ============================================================================
+// STAFF, ROLES, NOTIFICATIONS & ACTIVITY LOGS
+// ============================================================================
+export async function listStaffAndRoles() {
+  const client = requireSupabase();
+  const [staffRes, rolesRes, permsRes, rpRes] = await Promise.all([
+    client
+      .from('user_roles')
+      .select('*, profile:profiles!user_roles_user_id_fkey(*), role:admin_roles(*)')
+      .order('assigned_at', { ascending: false }),
+    client.from('admin_roles').select('*').order('slug'),
+    client.from('permissions').select('*').order('resource'),
+    client.from('role_permissions').select('*'),
+  ]);
+  if (staffRes.error) throw staffRes.error;
+  if (rolesRes.error) throw rolesRes.error;
+  if (permsRes.error) throw permsRes.error;
+  if (rpRes.error) throw rpRes.error;
+  return {
+    staff: staffRes.data ?? [],
+    roles: rolesRes.data ?? [],
+    permissions: permsRes.data ?? [],
+    rolePermissions: rpRes.data ?? [],
+  };
+}
+
+export async function updateStaffRoleAssignment(userId, roleId, isActive) {
+  const client = requireSupabase();
+  const { error } = await client
+    .from('user_roles')
+    .update({ role_id: roleId, is_active: isActive })
+    .eq('user_id', userId);
+  if (error) throw error;
+  await logAdminAction('staff_role_updated', 'user_role', userId, { roleId, isActive });
+}
+
+export async function linkExistingStaffAccount({
+  email,
+  fullName,
+  phone = null,
+  roleId,
+  forceReset = true,
+  confirmCustomerConversion = false,
+  notes = null,
+  overrides = [],
+}) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('link_existing_auth_user_to_staff', {
+    p_email: email,
+    p_full_name: fullName,
+    p_phone: phone || null,
+    p_role_id: roleId,
+    p_force_reset: forceReset,
+    p_confirm_customer_conversion: confirmCustomerConversion,
+    p_notes: notes || null,
+    p_overrides: overrides,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function getStaffDetail(userId) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('list_staff_detail', { p_user_id: userId });
+  if (error) throw error;
+  return data;
+}
+
+export async function updateStaffProfileAdmin(userId, { fullName, phone = null }) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('update_staff_profile_admin', {
+    p_user_id: userId,
+    p_full_name: fullName,
+    p_phone: phone || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function changeStaffRole(userId, roleId) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('change_staff_role', {
+    p_user_id: userId,
+    p_role_id: roleId,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function setStaffActiveStatus(userId, isActive, reason = null) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('set_staff_active_status', {
+    p_user_id: userId,
+    p_is_active: isActive,
+    p_reason: reason || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function setUserPermissionOverride({
+  userId,
+  resource,
+  action,
+  granted,
+  expiresAt = null,
+  reason,
+}) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('set_user_permission_override', {
+    p_user_id: userId,
+    p_resource: resource,
+    p_action: action,
+    p_granted: granted,
+    p_expires_at: expiresAt || null,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function saveCustomAdminRole({
+  roleId = null,
+  slug = null,
+  name,
+  description = null,
+  permissionIds = [],
+}) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('save_custom_admin_role', {
+    p_role_id: roleId,
+    p_slug: slug,
+    p_name: name,
+    p_description: description,
+    p_permission_ids: permissionIds,
+  });
+  if (error) throw error;
+  return data;
+}
+
+async function invokeManageStaff(payload) {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('manage-staff', { body: payload });
+  if (error) {
+    let parsedErr = null;
+    if (error?.context && typeof error.context.json === 'function') {
+      parsedErr = await error.context.json().catch(() => null);
+    }
+    const code = parsedErr?.code ? `${parsedErr.code}: ` : '';
+    const msg = parsedErr?.error || error.message || 'manage-staff Edge Function call failed';
+    const wrapped = new Error(`${code}${msg}`);
+    wrapped.code = parsedErr?.code || error.name;
+    throw wrapped;
+  }
+  if (data?.error) {
+    const wrapped = new Error(`${data.code ? `${data.code}: ` : ''}${data.error}`);
+    wrapped.code = data.code;
+    throw wrapped;
+  }
+  return data;
+}
+
+export async function inviteStaffMember({
+  email,
+  fullName,
+  phone = null,
+  roleId,
+  confirmCustomerConversion = false,
+  notes = null,
+  overrides = [],
+}) {
+  return invokeManageStaff({
+    action: 'create_invite',
+    email,
+    fullName,
+    phone: phone || null,
+    roleId,
+    confirmCustomerConversion,
+    notes: notes || null,
+    overrides,
+    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
+  });
+}
+
+export async function createStaffWithTempPassword({
+  email,
+  fullName,
+  phone = null,
+  roleId,
+  confirmCustomerConversion = false,
+  notes = null,
+  overrides = [],
+}) {
+  return invokeManageStaff({
+    action: 'create_with_password',
+    email,
+    fullName,
+    phone: phone || null,
+    roleId,
+    confirmCustomerConversion,
+    notes: notes || null,
+    overrides,
+  });
+}
+
+export async function resendStaffInvite(userId) {
+  return invokeManageStaff({
+    action: 'resend_invite',
+    userId,
+    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
+  });
+}
+
+export async function resetStaffTempPassword(userId, mode = 'temp_password') {
+  return invokeManageStaff({
+    action: 'reset_password',
+    userId,
+    mode,
+  });
+}
+
+export async function setStaffActiveWithRevoke(userId, isActive, reason = null) {
+  try {
+    return await invokeManageStaff({
+      action: 'set_active',
+      userId,
+      isActive,
+      reason: reason || null,
+    });
+  } catch (err) {
+    const raw = String(err?.message || '');
+    // Fallback cleanly to SQL RPC + session revocation if Edge Function is not yet deployed
+    if (/FunctionsFetchError|Failed to fetch|not deployed|404/i.test(raw)) {
+      const client = requireSupabase();
+      await setStaffActiveStatus(userId, isActive, reason);
+      if (!isActive) {
+        await client.rpc('revoke_staff_sessions', { p_user_id: userId }).catch(() => null);
+      }
+      return { ok: true, edgeFallback: true };
+    }
+    throw err;
+  }
+}
+
+export async function forceSignOutStaff(userId) {
+  try {
+    return await invokeManageStaff({ action: 'force_sign_out', userId });
+  } catch (err) {
+    const raw = String(err?.message || '');
+    if (/FunctionsFetchError|Failed to fetch|not deployed|404/i.test(raw)) {
+      const client = requireSupabase();
+      const { data, error } = await client.rpc('revoke_staff_sessions', { p_user_id: userId });
+      if (error) throw error;
+      return { ok: true, sessions_revoked: data ?? 0, edgeFallback: true };
+    }
+    throw err;
+  }
+}
+
+export async function deleteUnusedStaffMember(userId) {
+  return invokeManageStaff({
+    action: 'delete_unused',
+    userId,
+    confirmDelete: true,
+  });
+}
+
+export async function listNotifications() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('admin_notifications')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function markNotificationRead(id) {
+  const client = requireSupabase();
+  const { error } = await client
+    .from('admin_notifications')
+    .update({ is_read: true })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+export async function listActivityLogs() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('activity_logs')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return data ?? [];
+}

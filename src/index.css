@@ -1,0 +1,84 @@
+@import '@fontsource/cormorant-garamond/400.css';
+@import '@fontsource/cormorant-garamond/500.css';
+@import '@fontsource/cormorant-garamond/600.css';
+@import '@fontsource/cormorant-garamond/700.css';
+@import '@fontsource/manrope/400.css';
+@import '@fontsource/manrope/500.css';
+@import '@fontsource/manrope/600.css';
+@import '@fontsource/manrope/700.css';
+@import '@fontsource/pinyon-script/400.css';
+@import './styles/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: var(--color-ivory);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--color-ivory);
+    color: var(--color-ink);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-serif);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sf-gold-700);
+    outline-offset: 3px;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .sf-gradient-gold {
+    background: linear-gradient(180deg, var(--sf-gold-400) 0%, var(--sf-gold-500) 100%);
+  }
+
+  .sf-gradient-footer {
+    background: linear-gradient(180deg, var(--sf-forest-800) 0%, var(--sf-forest-900) 100%);
+  }
+
+  .sf-gradient-hero-wash {
+    background: radial-gradient(circle at 20% 25%, rgba(255, 255, 255, 0.55) 0%, transparent 65%);
+  }
+
+  .sf-gradient-tile-scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(28, 38, 24, 0) 40%,
+      rgba(28, 38, 24, 0.72) 100%
+    );
+  }
+
+  .sf-arch-shape {
+    border-top-left-radius: 9999px;
+    border-top-right-radius: 9999px;
+    border-bottom-left-radius: var(--radius-md);
+    border-bottom-right-radius: var(--radius-md);
+  }
+}
