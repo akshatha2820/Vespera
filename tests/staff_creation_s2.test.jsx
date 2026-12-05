@@ -104,10 +104,26 @@ describe('Staff Creation Milestone S2 — Paths A & B, One-Time Credentials & Ed
     fireEvent.change(screen.getByLabelText(/Auth Account Email/i), {
       target: { value: 'arjun@vesperascent.com' },
     });
+    fireEvent.change(screen.getByLabelText(/^Temporary Password/i), {
+      target: { value: 'CustomTemp2026!' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /Create With Temp Password/i }));
+
+    await waitFor(() => {
+      expect(mockCreateStaffWithTempPassword).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'arjun@vesperascent.com',
+          temporaryPassword: 'CustomTemp2026!',
+        }),
+      );
+    });
 
     expect(await screen.findByText('Vsp!9xQm#4KpZr2W')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /One-Time Staff Credentials/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Send via Email App/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('mailto:arjun%40vesperascent.com'),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /I Saved These Credentials — Close/i }));
     await waitFor(() => {

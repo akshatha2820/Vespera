@@ -87,6 +87,27 @@ export function requireSupabase() {
   return supabase;
 }
 
+/**
+ * Isolated non-persisting client used when creating an auth user from Admin
+ * without overwriting the active Admin session in localStorage.
+ */
+export function createEphemeralAuthClient() {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.');
+  }
+  return createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'vespera-ephemeral-staff-signup',
+    },
+    global: {
+      fetch: fetchWithTimeout,
+    },
+  });
+}
+
 export function getStoragePublicUrl(bucket, path) {
   if (!path) return '';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;

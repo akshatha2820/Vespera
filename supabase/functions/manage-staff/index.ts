@@ -28,9 +28,11 @@ const ALLOWED_KEYS_BY_ACTION: Record<string, string[]> = {
     'fullName',
     'phone',
     'roleId',
+    'temporaryPassword',
     'confirmCustomerConversion',
     'notes',
     'overrides',
+    'redirectTo',
   ],
   resend_invite: ['action', 'userId', 'redirectTo'],
   reset_password: ['action', 'userId', 'mode'],
@@ -141,6 +143,58 @@ function isUuid(value: unknown): value is string {
 
 function isEmail(value: unknown): value is string {
   return typeof value === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim()) && value.length <= 200;
+}
+
+function isStrongStaffPassword(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 10 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /[0-9]/.test(value)
+  );
+}
+
+async function sendStaffCredentialsEmail(params: {
+  to: string;
+  fullName: string;
+  roleName: string;
+  temporaryPassword: string;
+  loginUrl: string;
+}): Promise<{ sent: boolean }> {
+  const apiKey = Deno.env.get('RESEND_API_KEY');
+  const fromAddress = Deno.env.get('STAFF_MAIL_FROM') || 'Vespera Operations <onboarding@resend.dev>';
+  if (!apiKey) {
+    return { sent: false };
+  }
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [params.to],
+        subject: 'Your Vespera Staff Portal Sign-In Credentials',
+        text: [
+          `Hello ${params.fullName},`,
+          '',
+          `Your Vespera Staff Portal account has been created (${params.roleName}).`,
+          '',
+          `Sign-In URL: ${params.loginUrl}`,
+          `Email: ${params.to}`,
+          `Temporary Password: ${params.temporaryPassword}`,
+          '',
+          'For security, you will be required to change this temporary password immediately on first sign-in.',
+        ].join('\n'),
+      }),
+    });
+    return { sent: res.ok };
+  } catch {
+    return { sent: false };
+  }
 }
 
 function resolveRedirectUrl(origin: string | null, requested: unknown): string | undefined {
@@ -324,7 +378,23 @@ Deno.serve(async (req: Request) => {
         }
         createdUserId = invited.user.id;
       } else {
-        tempPassword = generateTempPassword(16);
+        const providedPwd = typeof body.temporaryPassword === 'string' ? body.temporaryPassword : '';
+        if (providedPwd) {
+          if (!isStrongStaffPassword(providedPwd)) {
+            return jsonResponse(
+              400,
+              {
+                code: 'INVALID_INPUT',
+                error:
+                  'Temporary password must be at least 10 characters with uppercase, lowercase, and a number.',
+              },
+              origin,
+            );
+          }
+          tempPassword = providedPwd;
+        } else {
+          tempPassword = generateTempPassword(16);
+        }
         const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
           email: cleanEmail,
           password: tempPassword,
@@ -360,11 +430,26 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(400, { code, error: rpcErr.message }, origin);
       }
 
+      let emailSent = false;
+      if (action === 'create_with_password' && tempPassword) {
+        const staffBaseUrl = resolveRedirectUrl(origin, body.redirectTo) || '';
+        const loginUrl = staffBaseUrl ? `${staffBaseUrl.replace(/\/+$/, '')}/login` : '/staff/login';
+        const mailRes = await sendStaffCredentialsEmail({
+          to: cleanEmail,
+          fullName,
+          roleName: String((profileResult as Record<string, unknown> | null)?.role_name || 'Staff'),
+          temporaryPassword: tempPassword,
+          loginUrl,
+        });
+        emailSent = mailRes.sent;
+      }
+
       return jsonResponse(
         200,
         {
           ok: true,
           staff: profileResult,
+          email_sent: emailSent,
           ...(tempPassword ? { temporary_password: tempPassword } : {}),
         },
         origin,

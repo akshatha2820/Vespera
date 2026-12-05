@@ -131,6 +131,7 @@ describe('Staff Creation Milestone S1 — RBAC Lock, Error Mapping, Path C & For
 
     await screen.findByText('Meera Nair');
     fireEvent.click(screen.getByRole('button', { name: /Add Staff/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Link Existing Account/i }));
 
     fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Rohan Kulkarni' } });
     fireEvent.change(screen.getByLabelText(/Auth Account Email/i), {

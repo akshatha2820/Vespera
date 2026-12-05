@@ -1,4 +1,9 @@
-import { requireSupabase, uploadStorageObject, getStoragePublicUrl } from '@/lib/supabase';
+import {
+  createEphemeralAuthClient,
+  getStoragePublicUrl,
+  requireSupabase,
+  uploadStorageObject,
+} from '@/lib/supabase';
 import { validateImageFile } from '@/utils/validation';
 import { logAdminAction } from './catalogueService';
 
@@ -450,20 +455,85 @@ export async function createStaffWithTempPassword({
   fullName,
   phone = null,
   roleId,
+  temporaryPassword = null,
   confirmCustomerConversion = false,
   notes = null,
   overrides = [],
 }) {
-  return invokeManageStaff({
-    action: 'create_with_password',
-    email,
-    fullName,
-    phone: phone || null,
-    roleId,
-    confirmCustomerConversion,
-    notes: notes || null,
-    overrides,
-  });
+  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined;
+  try {
+    return await invokeManageStaff({
+      action: 'create_with_password',
+      email,
+      fullName,
+      phone: phone || null,
+      roleId,
+      ...(temporaryPassword ? { temporaryPassword } : {}),
+      confirmCustomerConversion,
+      notes: notes || null,
+      overrides,
+      redirectTo,
+    });
+  } catch (err) {
+    const raw = `${err?.code || ''} ${err?.message || ''}`;
+    const isEdgeMissing =
+      /FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw);
+    if (!isEdgeMissing || !temporaryPassword) {
+      throw err;
+    }
+
+    // Fallback when manage-staff Edge Function is not yet deployed:
+    // 1) Pre-flight RBAC, anti-escalation & conflict checks before Auth mutation
+    const client = requireSupabase();
+    const cleanEmail = email.trim().toLowerCase();
+    const { error: preErr } = await client.rpc('verify_staff_creation_preflight', {
+      p_email: cleanEmail,
+      p_role_id: roleId,
+      p_confirm_customer_conversion: confirmCustomerConversion,
+      p_overrides: overrides,
+    });
+    if (preErr) throw preErr;
+
+    // 2) Sign up user via isolated non-persisting client (never touches Admin session)
+    const ephemeral = createEphemeralAuthClient();
+    const { data: signUpData, error: signUpErr } = await ephemeral.auth.signUp({
+      email: cleanEmail,
+      password: temporaryPassword,
+      options: {
+        data: { full_name: fullName.trim() },
+        ...(redirectTo ? { emailRedirectTo: `${redirectTo}/login` } : {}),
+      },
+    });
+    if (signUpErr) throw signUpErr;
+
+    // Anti-enumeration returns empty identities when auth user already exists
+    if (!signUpData?.user?.id || (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0)) {
+      throw new Error(
+        'AUTH_USER_EXISTS: An authentication account already exists for this email. Switch to "Link Existing Account".',
+      );
+    }
+
+    // 3) Link profile + role + requires_password_reset = true via Admin RPC
+    const staff = await linkExistingStaffAccount({
+      email: cleanEmail,
+      fullName: fullName.trim(),
+      phone: phone || null,
+      roleId,
+      forceReset: true,
+      confirmCustomerConversion,
+      notes: notes || null,
+      overrides,
+    });
+
+    return {
+      ok: true,
+      staff,
+      temporary_password: temporaryPassword,
+      email_sent: false,
+      needs_email_confirm: !signUpData.session,
+      edgeFallback: true,
+    };
+  }
 }
 
 export async function resendStaffInvite(userId) {

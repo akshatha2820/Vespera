@@ -156,6 +156,9 @@ export function mapStaffError(err) {
   if (/FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw)) {
     return 'Creation service is unreachable or not deployed yet. Use "Link Existing Account (Path C)" or ask the owner to deploy manage-staff.';
   }
+  if (/email rate limit exceeded/i.test(raw)) {
+    return 'Supabase default email rate limit reached (~2–4 emails/hr). Turn off "Confirm email" in Supabase Auth → Providers → Email, or deploy manage-staff.';
+  }
   if (raw.includes('EMAIL_DELIVERY_FAILED') || /smtp|mailer|email delivery/i.test(raw)) {
     return 'Invite email could not be sent. Check your Custom SMTP provider settings or use Temporary Password / Link Existing Account.';
   }

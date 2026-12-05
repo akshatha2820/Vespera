@@ -4,10 +4,13 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   Mail,
   Plus,
+  RefreshCw,
   ShieldAlert,
   Trash2,
   UserPlus,
@@ -18,6 +21,7 @@ import {
   ALL_ACTIONS,
   hasRolePermission,
   mapStaffError,
+  validateStaffPasswordStrength,
 } from '@/lib/rbac';
 import {
   StaffLinkSchema,
@@ -91,6 +95,36 @@ function summarizeEffectivePermissions(baseList, overrides = []) {
     .map(([resource, actions]) => ({ resource, actions }));
 }
 
+function generateBrowserTempPassword(length = 14) {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%^&*-_';
+  const all = upper + lower + digits + symbols;
+  const pickIndex = (max) => {
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return buf[0] % max;
+    }
+    return Math.floor(Math.random() * max);
+  };
+  const chars = [
+    upper[pickIndex(upper.length)],
+    lower[pickIndex(lower.length)],
+    digits[pickIndex(digits.length)],
+    symbols[pickIndex(symbols.length)],
+  ];
+  for (let i = 4; i < length; i += 1) {
+    chars.push(all[pickIndex(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = pickIndex(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
 export function OneTimeCredentialsModal({ credentials, onClose }) {
   const [copiedField, setCopiedField] = useState(null);
 
@@ -113,12 +147,19 @@ export function OneTimeCredentialsModal({ credentials, onClose }) {
   }
 
   const fullSummary = [
-    `Vespera Staff Sign-In`,
-    `URL: ${staffPortalUrl}`,
+    `Hello ${credentials.fullName || 'Team Member'},`,
+    '',
+    `Your Vespera Staff Portal account is ready (${credentials.roleName}).`,
+    `Sign-In URL: ${staffPortalUrl}`,
     `Email: ${credentials.email}`,
     `Temporary Password: ${credentials.temporaryPassword}`,
-    `Note: You will be required to change this password immediately on first sign-in.`,
+    '',
+    'For security, you will be required to change this temporary password immediately on first sign-in.',
   ].join('\n');
+
+  const mailtoHref = `mailto:${encodeURIComponent(credentials.email)}?subject=${encodeURIComponent(
+    'Your Vespera Staff Portal Login Credentials',
+  )}&body=${encodeURIComponent(fullSummary)}`;
 
   return (
     <Modal
@@ -134,16 +175,41 @@ export function OneTimeCredentialsModal({ credentials, onClose }) {
       }
     >
       <div className="space-y-4">
-        <div
-          role="alert"
-          className="rounded-sm border border-semantic-warning/50 bg-semantic-warning/10 p-3.5 text-xs text-ink space-y-1"
-        >
-          <p className="font-semibold">Shown Only Once</p>
-          <p className="text-ink-muted">
-            Share these credentials privately with <strong>{credentials.fullName}</strong>. Once
-            you close this dialog, the temporary password is cleared from memory permanently.
-          </p>
-        </div>
+        {credentials.emailSent ? (
+          <div
+            role="status"
+            className="rounded-sm border border-semantic-success/40 bg-semantic-success/10 p-3.5 text-xs text-ink space-y-1"
+          >
+            <p className="font-semibold">Credentials Emailed Automatically</p>
+            <p className="text-ink-muted">
+              A welcome email with sign-in instructions and the temporary password was sent to{' '}
+              <strong>{credentials.email}</strong>.
+            </p>
+          </div>
+        ) : (
+          <div
+            role="alert"
+            className="rounded-sm border border-semantic-warning/50 bg-semantic-warning/10 p-3.5 text-xs text-ink space-y-1"
+          >
+            <p className="font-semibold">Send Temporary Password by Email (Shown Only Once)</p>
+            <p className="text-ink-muted">
+              Click <strong>Send via Email App</strong> below to email{' '}
+              <strong>{credentials.fullName}</strong> ({credentials.email}), or copy these
+              credentials. Once you close this dialog, the password is cleared from memory.
+            </p>
+          </div>
+        )}
+
+        {credentials.needsEmailConfirm && (
+          <div
+            role="alert"
+            className="rounded-sm border border-semantic-warning/50 bg-ivory-secondary p-3 text-xs text-ink"
+          >
+            <strong>Email verification pending:</strong> Supabase “Confirm email” is enabled, so ask{' '}
+            <strong>{credentials.email}</strong> to click the confirmation email before signing in
+            with their temporary password (or turn off Confirm email in Supabase Auth).
+          </div>
+        )}
 
         <div className="rounded-sm border border-champagne bg-ivory-secondary p-4 space-y-3 text-xs">
           <div>
@@ -182,14 +248,23 @@ export function OneTimeCredentialsModal({ credentials, onClose }) {
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => void handleCopy(fullSummary, 'summary')}
-        >
-          {copiedField === 'summary' ? 'Copied full sign-in instructions' : 'Copy Full Sign-In Instructions'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={mailtoHref}
+            className="inline-flex items-center justify-center gap-2 rounded-sm bg-espresso px-3.5 py-2 text-xs font-medium text-ivory hover:bg-espresso-hover transition-colors"
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+            Send via Email App
+          </a>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleCopy(fullSummary, 'summary')}
+          >
+            {copiedField === 'summary' ? 'Copied full sign-in instructions' : 'Copy Full Sign-In Instructions'}
+          </Button>
+        </div>
       </div>
     </Modal>
   );
@@ -272,11 +347,13 @@ export function AddStaffModal({
     return preferred?.id ?? '';
   }, [assignableRoles]);
 
-  const [pathTab, setPathTab] = useState('link'); // 'link' | 'invite' | 'temp_password'
+  const [pathTab, setPathTab] = useState('temp_password'); // 'temp_password' | 'invite' | 'link'
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [roleId, setRoleId] = useState('');
+  const [tempPassword, setTempPassword] = useState(() => generateBrowserTempPassword());
+  const [showTempPassword, setShowTempPassword] = useState(true);
   const [notes, setNotes] = useState('');
   const [forceReset, setForceReset] = useState(true);
   const [customerConflict, setCustomerConflict] = useState(false);
@@ -294,10 +371,12 @@ export function AddStaffModal({
 
   useEffect(() => {
     if (open) {
-      setPathTab('link');
+      setPathTab('temp_password');
       setFullName('');
       setEmail('');
       setPhone('');
+      setTempPassword(generateBrowserTempPassword());
+      setShowTempPassword(true);
       setNotes('');
       setForceReset(true);
       setCustomerConflict(false);
@@ -384,6 +463,14 @@ export function AddStaffModal({
       return;
     }
 
+    if (pathTab === 'temp_password') {
+      const pwdCheck = validateStaffPasswordStrength(tempPassword);
+      if (!pwdCheck.valid) {
+        setFormError(pwdCheck.error);
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -391,6 +478,7 @@ export function AddStaffModal({
         fullName: parsed.data.full_name,
         phone: parsed.data.phone || null,
         roleId: parsed.data.role_id,
+        temporaryPassword: tempPassword,
         forceReset,
         confirmCustomerConversion: confirmConversion,
         notes: parsed.data.notes || null,
@@ -413,6 +501,8 @@ export function AddStaffModal({
             fullName: parsed.data.full_name,
             roleName: selectedRole?.name || 'Staff',
             temporaryPassword: res.temporary_password,
+            emailSent: Boolean(res.email_sent),
+            needsEmailConfirm: Boolean(res.needs_email_confirm),
           });
         }
       } else {
@@ -547,25 +637,24 @@ export function AddStaffModal({
             )}
             {pathTab === 'temp_password' && (
               <>
-                <p className="font-semibold">Create With Temporary Password (Requires Edge Function)</p>
+                <p className="font-semibold">Create With Temporary Password</p>
                 <p className="text-ink-muted">
-                  Creates the account automatically with a strong one-time temporary password shown in the next dialog.
+                  Set or generate a temporary password below, save, and email the credentials to the staff member. They will be required to change it immediately on first login at <code>/staff/login</code>.
                 </p>
               </>
             )}
             {pathTab === 'link' && (
               <>
-                <p className="font-semibold">Link Existing Supabase Auth User (Ready Now)</p>
+                <p className="font-semibold">Link Existing Supabase Auth User</p>
                 <p className="text-ink-muted">
                   1. Add the user in <strong>Supabase Dashboard → Authentication → Users → Add user</strong> (check <strong>Auto Confirm User</strong>). 2. Enter that same email and choose their role below. 3. Staff signs in at <code>/staff/login</code>.
                 </p>
               </>
             )}
-            {edgeHealth && !edgeHealth.deployed && (pathTab === 'invite' || pathTab === 'temp_password') && (
+            {edgeHealth && !edgeHealth.deployed && pathTab === 'invite' && (
               <p className="mt-2 rounded-xs border border-semantic-warning/50 bg-semantic-warning/10 p-2 text-ink">
-                <strong>Not deployed yet (404):</strong> Deploy <code>manage-staff</code> via{' '}
-                <code>npx supabase functions deploy manage-staff</code> first, or switch to{' '}
-                <strong>Link Existing Account</strong> to add staff immediately.
+                <strong>Not deployed yet (404):</strong> Email invites require deploying{' '}
+                <code>manage-staff</code> via CLI + Custom SMTP. Use <strong>Temporary Password</strong> instead.
               </p>
             )}
           </div>
@@ -627,6 +716,41 @@ export function AddStaffModal({
                 ))}
               </Select>
             </div>
+
+            {pathTab === 'temp_password' && (
+              <div className="space-y-1.5">
+                <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                  <div className="relative flex-1">
+                    <Input
+                      label="Temporary Password (Required for First Sign-In)"
+                      type={showTempPassword ? 'text' : 'password'}
+                      required
+                      value={tempPassword}
+                      onChange={(e) => setTempPassword(e.target.value)}
+                      placeholder="At least 10 chars with upper, lower & number"
+                      helperText="Share via email after saving. Staff must set a new personal password immediately upon signing in."
+                    />
+                    <button
+                      type="button"
+                      aria-label={showTempPassword ? 'Hide temporary password' : 'Show temporary password'}
+                      onClick={() => setShowTempPassword((prev) => !prev)}
+                      className="absolute right-3 top-9 text-ink-muted hover:text-ink"
+                    >
+                      {showTempPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setTempPassword(generateBrowserTempPassword())}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Generate
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {!rolesLoading && !fetchingFallbackRoles && assignableRoles.length === 0 && (
               <div
