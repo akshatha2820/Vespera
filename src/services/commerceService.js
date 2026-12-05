@@ -371,6 +371,28 @@ export async function saveCustomAdminRole({
   return data;
 }
 
+export async function probeManageStaffHealth() {
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL;
+  if (!baseUrl || baseUrl.includes('your-project-ref')) {
+    return { deployed: false, status: 0 };
+  }
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    try {
+      const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/functions/v1/manage-staff`, {
+        method: 'OPTIONS',
+        signal: controller?.signal,
+      });
+      return { deployed: res.status !== 404, status: res.status };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return { deployed: false, status: 0 };
+  }
+}
+
 async function invokeManageStaff(payload) {
   const client = requireSupabase();
   const { data, error } = await client.functions.invoke('manage-staff', { body: payload });

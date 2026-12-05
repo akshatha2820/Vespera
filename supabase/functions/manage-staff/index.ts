@@ -167,7 +167,14 @@ Deno.serve(async (req: Request) => {
   const allowedOrigins = getAllowedOrigins();
 
   if (origin && !allowedOrigins.has(origin)) {
-    return jsonResponse(403, { code: 'FORBIDDEN_ORIGIN', error: 'Origin is not allowed.' }, null);
+    return jsonResponse(
+      403,
+      {
+        code: 'FORBIDDEN_ORIGIN',
+        error: `Origin "${origin}" is not allowed. Add it to Supabase ALLOWED_ORIGINS secret.`,
+      },
+      null,
+    );
   }
 
   if (req.method === 'OPTIONS') {

@@ -24,6 +24,7 @@ const mockGetStaffDetail = vi.fn();
 vi.mock('@/services/commerceService', () => ({
   listStaffAndRoles: (...args) => mockListStaffAndRoles(...args),
   listAdminRoles: (...args) => mockListAdminRoles(...args),
+  probeManageStaffHealth: vi.fn().mockResolvedValue({ deployed: true, status: 204 }),
   linkExistingStaffAccount: (...args) => mockLinkExistingStaffAccount(...args),
   setStaffActiveStatus: (...args) => mockSetStaffActiveStatus(...args),
   getStaffDetail: (...args) => mockGetStaffDetail(...args),

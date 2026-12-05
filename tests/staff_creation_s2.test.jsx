@@ -27,6 +27,8 @@ const mockSetStaffActiveWithRevoke = vi.fn();
 
 vi.mock('@/services/commerceService', () => ({
   listStaffAndRoles: (...args) => mockListStaffAndRoles(...args),
+  listAdminRoles: vi.fn().mockResolvedValue([]),
+  probeManageStaffHealth: vi.fn().mockResolvedValue({ deployed: true, status: 204 }),
   inviteStaffMember: (...args) => mockInviteStaffMember(...args),
   createStaffWithTempPassword: (...args) => mockCreateStaffWithTempPassword(...args),
   resendStaffInvite: (...args) => mockResendStaffInvite(...args),

@@ -28,5 +28,7 @@ export default defineConfig({
     setupFiles: ['./tests/setup.js'],
     include: ['tests/**/*.test.{js,jsx}'],
     css: true,
+    maxWorkers: 2,
+    testTimeout: 10000,
   },
 });

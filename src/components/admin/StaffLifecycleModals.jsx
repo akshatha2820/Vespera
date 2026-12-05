@@ -33,6 +33,7 @@ import {
   inviteStaffMember,
   linkExistingStaffAccount,
   listAdminRoles,
+  probeManageStaffHealth,
   resendStaffInvite,
   resetStaffTempPassword,
   setStaffActiveWithRevoke,
@@ -211,8 +212,25 @@ export function AddStaffModal({
   const [fallbackRoles, setFallbackRoles] = useState([]);
   const [fetchingFallbackRoles, setFetchingFallbackRoles] = useState(false);
   const [fallbackRolesError, setFallbackRolesError] = useState(null);
+  const [edgeHealth, setEdgeHealth] = useState(null);
+  const [showAdvancedOverrides, setShowAdvancedOverrides] = useState(false);
 
   const effectiveRoles = roles.length > 0 ? roles : fallbackRoles;
+
+  useEffect(() => {
+    if (!open || typeof probeManageStaffHealth !== 'function') return;
+    let active = true;
+    Promise.resolve(probeManageStaffHealth())
+      .then((res) => {
+        if (active && res && typeof res.deployed === 'boolean') {
+          setEdgeHealth(res);
+        }
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || roles.length > 0 || typeof listAdminRoles !== 'function') return;
@@ -288,6 +306,7 @@ export function AddStaffModal({
       setOvReason('');
       setOvExpiresAt('');
       setFormError(null);
+      setShowAdvancedOverrides(false);
     }
   }, [open]);
 
@@ -426,7 +445,7 @@ export function AddStaffModal({
       open={open}
       onClose={onClose}
       title="Add Staff Account"
-      subtitle="Grant controlled operations access with database-enforced roles and overrides."
+      subtitle="Create or link a staff login and assign a role."
       maxWidth="max-w-3xl"
       footer={
         <>
@@ -467,7 +486,7 @@ export function AddStaffModal({
               Send Invite Email
             </span>
             <span className={`block mt-0.5 ${pathTab === 'invite' ? 'text-champagne' : 'text-ink-muted'}`}>
-              Path A — Custom SMTP
+              Email link (needs SMTP)
             </span>
           </button>
           <button
@@ -489,7 +508,7 @@ export function AddStaffModal({
               Temporary Password
             </span>
             <span className={`block mt-0.5 ${pathTab === 'temp_password' ? 'text-champagne' : 'text-ink-muted'}`}>
-              Path B — Shown once
+              One-click create &amp; share
             </span>
           </button>
           <button
@@ -511,7 +530,7 @@ export function AddStaffModal({
               Link Existing Account
             </span>
             <span className={`block mt-0.5 ${pathTab === 'link' ? 'text-champagne' : 'text-ink-muted'}`}>
-              Path C — No Edge needed
+              Works immediately
             </span>
           </button>
         </div>
@@ -520,27 +539,34 @@ export function AddStaffModal({
           <div className="rounded-sm border border-champagne bg-ivory-secondary p-3.5 text-xs text-ink space-y-1">
             {pathTab === 'invite' && (
               <>
-                <p className="font-semibold">Invite by Email (Path A — Requires manage-staff + Custom SMTP)</p>
+                <p className="font-semibold">Invite by Email (Requires Edge Function + Custom SMTP)</p>
                 <p className="text-ink-muted">
-                  Sends an official Supabase invitation email so the staff member sets their own password at <code>/staff</code>. Make sure Custom SMTP is configured in Supabase Auth.
+                  Sends an official Supabase invitation email so the staff member sets their own password at <code>/staff</code>.
                 </p>
               </>
             )}
             {pathTab === 'temp_password' && (
               <>
-                <p className="font-semibold">Create With Temporary Password (Path B — No SMTP Needed)</p>
+                <p className="font-semibold">Create With Temporary Password (Requires Edge Function)</p>
                 <p className="text-ink-muted">
-                  Creates the account server-side with a strong one-time temporary password shown once in the next dialog. The staff member must change it immediately upon signing in at <code>/staff</code>.
+                  Creates the account automatically with a strong one-time temporary password shown in the next dialog.
                 </p>
               </>
             )}
             {pathTab === 'link' && (
               <>
-                <p className="font-semibold">Link Existing Auth Account (Path C — Fallback)</p>
+                <p className="font-semibold">Link Existing Supabase Auth User (Ready Now)</p>
                 <p className="text-ink-muted">
-                  1. Create the account in <strong>Supabase Dashboard → Authentication → Users → Add user</strong> (with <strong>Auto Confirm User</strong>). 2. Link that email below. 3. Staff signs in at <code>/staff</code> and must set a new password.
+                  1. Add the user in <strong>Supabase Dashboard → Authentication → Users → Add user</strong> (check <strong>Auto Confirm User</strong>). 2. Enter that same email and choose their role below. 3. Staff signs in at <code>/staff/login</code>.
                 </p>
               </>
+            )}
+            {edgeHealth && !edgeHealth.deployed && (pathTab === 'invite' || pathTab === 'temp_password') && (
+              <p className="mt-2 rounded-xs border border-semantic-warning/50 bg-semantic-warning/10 p-2 text-ink">
+                <strong>Not deployed yet (404):</strong> Deploy <code>manage-staff</code> via{' '}
+                <code>npx supabase functions deploy manage-staff</code> first, or switch to{' '}
+                <strong>Link Existing Account</strong> to add staff immediately.
+              </p>
             )}
           </div>
 
@@ -669,7 +695,19 @@ export function AddStaffModal({
               </div>
             )}
 
-            {canSetOverrides && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedOverrides((prev) => !prev)}
+                className="text-xs font-medium text-espresso underline underline-offset-4 hover:text-ink"
+              >
+                {showAdvancedOverrides
+                  ? 'Hide Role Permissions & Custom Overrides'
+                  : `Optional: View Role Permissions & Custom Overrides (${overrides.length} added)`}
+              </button>
+            </div>
+
+            {showAdvancedOverrides && canSetOverrides && (
               <div className="rounded-sm border border-champagne bg-white p-3.5 space-y-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-taupe">
                   Optional Initial Permission Overrides
@@ -756,28 +794,30 @@ export function AddStaffModal({
               </div>
             )}
 
-            <div className="rounded-sm border border-champagne bg-white p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wide text-taupe">
-                  Effective Permissions Preview ({selectedRole?.name || 'No role'})
-                </p>
-                <span className="text-xs text-ink-muted">{effectivePreview.length} resources</span>
-              </div>
-              {effectivePreview.length === 0 ? (
-                <p className="text-xs text-ink-muted">No permissions assigned to this role yet.</p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto text-xs">
-                  {effectivePreview.map((item) => (
-                    <div key={item.resource} className="rounded-xs bg-ivory-secondary px-2.5 py-1.5">
-                      <span className="font-medium capitalize text-ink">
-                        {item.resource.replace(/_/g, ' ')}:
-                      </span>{' '}
-                      <span className="text-ink-muted">{item.actions.join(', ')}</span>
-                    </div>
-                  ))}
+            {showAdvancedOverrides && (
+              <div className="rounded-sm border border-champagne bg-white p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-taupe">
+                    Effective Permissions Preview ({selectedRole?.name || 'No role'})
+                  </p>
+                  <span className="text-xs text-ink-muted">{effectivePreview.length} resources</span>
                 </div>
-              )}
-            </div>
+                {effectivePreview.length === 0 ? (
+                  <p className="text-xs text-ink-muted">No permissions assigned to this role yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto text-xs">
+                    {effectivePreview.map((item) => (
+                      <div key={item.resource} className="rounded-xs bg-ivory-secondary px-2.5 py-1.5">
+                        <span className="font-medium capitalize text-ink">
+                          {item.resource.replace(/_/g, ' ')}:
+                        </span>{' '}
+                        <span className="text-ink-muted">{item.actions.join(', ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </form>
       </div>
     </Modal>
