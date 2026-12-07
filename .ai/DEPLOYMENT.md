@@ -9,7 +9,8 @@ Frontend `.env` / `.env.local`:
 - `VITE_ENABLE_DEV_PAYMENT_MOCK` (dev-only optional flag; `false` in [.env.example](file:///c:/Vespera/.env.example) and production)
 
 ## 2. Manual Database Execution
-- Follow [SUPABASE_MANUAL_SETUP.md](file:///c:/Vespera/docs/SUPABASE_MANUAL_SETUP.md), [STAFF_CREATION_SETUP_GUIDE.md](file:///c:/Vespera/docs/STAFF_CREATION_SETUP_GUIDE.md), and [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md) to execute [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`Sections 1–59`; run Section 53 Part A enums before Part B).
+- Baseline Phases 1–3 (`Sections 1–52`): [database_setup.sql](file:///c:/Vespera/database/database_setup.sql).
+- Phase 5 Migration (`Sections 53–60`): execute standalone files in order per [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md): [phase5_step1_enums.sql](file:///c:/Vespera/database/phase5_step1_enums.sql) -> [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_step2_sections_53_60.sql) -> [phase5_verify.sql](file:///c:/Vespera/database/phase5_verify.sql).
 
 ## 3. Supabase Auth & Edge Functions (`manage-staff`)
 - Source: `supabase/functions/manage-staff/index.ts` (deployed manually via `supabase functions deploy manage-staff` with JWT verification enabled).

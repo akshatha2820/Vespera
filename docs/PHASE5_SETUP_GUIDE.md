@@ -100,19 +100,16 @@ Record each Pass/Fail result and screenshot/date back into `.ai/TESTING.md`:
 
 > **Important PostgreSQL Execution Order (`55P04` Safe):** PostgreSQL requires new `ALTER TYPE ... ADD VALUE` enum labels to commit before direct `INSERT` statements (Section 59) reference `'pending_payment'`, `'payment_failed'`, or `'refunded'`. Run **Part A** first, wait for `Success`, then run **Part B**.
 
-### 1. Execute Consolidated SQL Sections `53–59`
-Open **Supabase Dashboard → SQL Editor → New query** and run:
+### 1. Execute Standalone Phase 5 SQL (`Sections 53–60`)
+Keep your baseline [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`Sections 1–52`) untouched and run the 3 standalone Phase 5 files in **Supabase Dashboard → SQL Editor** in exact order:
 
-1. **Part A (Enum Extensions — Section 53 Step 1):**
-   - Copy lines from `-- [P2 STEP 1 OF 2]` through `ALTER TYPE invoice_type_enum ADD VALUE IF NOT EXISTS 'bill_of_supply';` in [database_setup.sql](file:///c:/Vespera/database/database_setup.sql).
-   - Click **Run** and confirm `Success. No rows returned`.
-2. **Part B (Schema, Settings, Payments, Invoices, Functions, RLS & Permissions — Sections 53 Step 2 through 59):**
-   - Copy from `-- [P2 STEP 2 OF 2]` to the end of [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`SECTION 59`).
-   - Click **Run** and confirm `Success`.
-3. *(If not yet re-run from earlier Phase 2/hotfix):* Also ensure **Sections 39–40** (`calculate_storefront_quote` `v_coupon_code` + `cod_available` fix and `sha256` guest token fix) in `database/database_setup.sql` are up to date in your database.
+1. **Part A (Enum Extensions — Run FIRST):**
+   - Open [phase5_step1_enums.sql](file:///c:/Vespera/database/phase5_step1_enums.sql), copy all lines (`ALTER TYPE ...`), click **Run**, and confirm `Success. No rows returned`.
+2. **Part B (Sections `53–60` Complete — Run SECOND):**
+   - Open [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_step2_sections_53_60.sql), paste all contents into a fresh query tab, and click **Run** (creates all Phase 5 tables, triggers, atomic payment/refund/sequence/pincode routines, RLS policies, permissions, and the Section 60 GST quote/COD snapshot engine).
 
-### 2. SQL Verification Queries (Run & Confirm Results)
-Paste these verification queries into **Supabase SQL Editor** after running Part A & Part B:
+### 2. SQL Verification Queries (Run THIRD & Confirm Results)
+Open [phase5_verify.sql](file:///c:/Vespera/database/phase5_verify.sql) and run it in **Supabase SQL Editor**:
 
 ```sql
 -- 1. Confirm all 13 new tables exist with RLS enabled (rowsecurity = true)
@@ -191,10 +188,9 @@ Because existing `permission_action_enum` enforces the 7 fixed actions (`view`, 
 
 ## Milestone P3 — Business Details, Accountant GST Rules & SQL Section 60 Update
 
-### 1. Execute SQL Section `60` in Supabase SQL Editor
-After Milestone P2 (`Sections 53–59`) has been executed cleanly, run **Section 60** from [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) in **Supabase Dashboard → SQL Editor**:
-- Copy from `-- SECTION 60: PHASE 5 SERVER GST ENGINE, PLACE-OF-SUPPLY & COD SNAPSHOTS` through the end of the file and click **Run**.
-- This updates `get_public_store_config()`, upgrades `calculate_storefront_quote()` to full paise-exact GST compliance (CGST+SGST, CGST+UTGST for `AN/CH/DH/LA/LD`, IGST, inclusive/exclusive, proportional remainder-safe discounts, 3 shipping tax modes, grand-total round-off), and upgrades `place_cod_order()` to persist itemized GST & HSN snapshots plus `payments` rows.
+### 1. Section `60` Already Included in `phase5_step2_sections_53_60.sql`
+Running [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_step2_sections_53_60.sql) automatically installs **Section 60** alongside Sections `53–59`:
+- Updates `get_public_store_config()`, upgrades `calculate_storefront_quote()` to full paise-exact GST compliance (CGST+SGST, CGST+UTGST for `AN/CH/DH/LA/LD`, IGST, inclusive/exclusive, proportional remainder-safe discounts, 3 shipping tax modes, grand-total round-off), and upgrades `place_cod_order()` to persist itemized GST & HSN snapshots plus `payments` rows.
 
 ### 2. Accountant / Owner Decisions to Enter in Admin UI
 1. **Admin → GST & Taxes (`/admin/taxes`):**

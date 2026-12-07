@@ -1,6 +1,6 @@
 # FILE_MAP.md
 
-- `database/database_setup.sql` — Consolidated 60-section Supabase schema, RLS, Storage, functions (`Sections 1–30` P1, `31–41` P2, `42–52` P3 & Staff Lifecycle, `53–60` Phase 5 P2–P3)
+- `database/`: `database_setup.sql` (`Sections 1–52` Phases 1–3 baseline), `phase5_step1_enums.sql` (Phase 5 Run 1 enums), `phase5_step2_sections_53_60.sql` (Phase 5 Run 2 `Sections 53–60`), `phase5_verify.sql` (6 verification queries)
 - `docs/SUPABASE_MANUAL_SETUP.md`, `docs/PHASE2_AUDIT.md`, `docs/PHASE2_SETUP_GUIDE.md`, `docs/PHASE2_DB_VERIFICATION.md`, `docs/PHASE3_AUDIT.md`, `docs/PHASE3_SETUP_GUIDE.md`, `docs/PHASE3_PERMISSION_TESTS.md`, `docs/STAFF_CREATION_DIAGNOSIS.md`, `docs/STAFF_CREATION_SETUP_GUIDE.md`, `docs/PHASE5_AUDIT.md`, `docs/PHASE5_SETUP_GUIDE.md`
 - `public/`: `robots.txt`, `sitemap.xml`, `assets/`
 - `package.json`, `vite.config.js`, `vercel.json`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
