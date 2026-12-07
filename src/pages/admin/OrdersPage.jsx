@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { listOrders, updateOrderStatus } from '@/services/commerceService';
@@ -16,19 +17,38 @@ import {
 } from '@/components/ui';
 
 const ORDER_STATUSES = [
+  'pending_payment',
+  'payment_failed',
   'pending',
   'confirmed',
   'processing',
+  'packed',
   'shipped',
   'delivered',
   'cancelled',
   'returned',
+  'refunded',
 ];
+
+const ALLOWED_NEXT_STATUSES = {
+  pending_payment: ['pending_payment', 'confirmed', 'payment_failed', 'cancelled'],
+  payment_failed: ['payment_failed', 'pending_payment', 'confirmed', 'cancelled'],
+  pending: ['pending', 'confirmed', 'processing', 'cancelled'],
+  confirmed: ['confirmed', 'processing', 'packed', 'shipped', 'cancelled'],
+  processing: ['processing', 'packed', 'shipped', 'cancelled'],
+  packed: ['packed', 'shipped', 'cancelled'],
+  shipped: ['shipped', 'delivered', 'returned'],
+  delivered: ['delivered', 'returned', 'refunded'],
+  cancelled: ['cancelled', 'refunded'],
+  returned: ['returned', 'refunded'],
+  refunded: ['refunded'],
+};
 
 export function OrdersPage() {
   const { can } = useAuth();
   const { pushToast } = useToast();
   const canEdit = can('orders', 'edit');
+  const canViewPayments = can('payments', 'view');
 
   const [orders, setOrders] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -41,6 +61,7 @@ export function OrdersPage() {
   const [carrierName, setCarrierName] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [trackingUrl, setTrackingUrl] = useState('');
+  const [transitionNote, setTransitionNote] = useState('');
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -76,15 +97,11 @@ export function OrdersPage() {
         carrier_name: carrierName.trim() || null,
         tracking_number: trackingNumber.trim() || null,
         tracking_url: trackingUrl.trim() || null,
+        note: transitionNote.trim() || '',
       };
-      if (nextStatus === 'shipped' && !selected.shipped_at) {
-        patch.shipped_at = new Date().toISOString();
-      }
-      if (nextStatus === 'delivered' && !selected.delivered_at) {
-        patch.delivered_at = new Date().toISOString();
-      }
       await updateOrderStatus(selected.id, patch);
-      pushToast('Order status and tracking updated.', 'success');
+      setTransitionNote('');
+      pushToast('Order status and shipment tracking updated via validated RPC.', 'success');
       await load();
     } catch (err) {
       pushToast(err.message || 'Unable to update order.', 'error');
@@ -198,6 +215,7 @@ export function OrdersPage() {
                     setCarrierName(r.carrier_name ?? '');
                     setTrackingNumber(r.tracking_number ?? '');
                     setTrackingUrl(r.tracking_url ?? '');
+                    setTransitionNote('');
                   }}
                 >
                   Inspect
@@ -224,11 +242,25 @@ export function OrdersPage() {
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase text-taupe">Financial Breakdown</p>
+                <p>Method: <strong className="uppercase">{selected.payment_method || 'cod'}</strong></p>
                 <p>Subtotal: {formatINR(selected.subtotal_amount)}</p>
                 <p>Discount: {formatINR(selected.discount_amount)}</p>
-                <p>Tax: {formatINR(selected.tax_amount)}</p>
+                {Number(selected.igst_amount || 0) > 0 ? (
+                  <p>IGST: {formatINR(selected.igst_amount)}</p>
+                ) : Number(selected.utgst_amount || 0) > 0 ? (
+                  <p>CGST / UTGST: {formatINR(selected.cgst_amount || 0)} / {formatINR(selected.utgst_amount)}</p>
+                ) : Number(selected.cgst_amount || 0) > 0 || Number(selected.sgst_amount || 0) > 0 ? (
+                  <p>CGST / SGST: {formatINR(selected.cgst_amount || 0)} / {formatINR(selected.sgst_amount || 0)}</p>
+                ) : (
+                  <p>Tax: {formatINR(selected.tax_amount)}</p>
+                )}
                 <p>Shipping: {formatINR(selected.shipping_amount)}</p>
                 <p className="font-semibold">Total: {formatINR(selected.total_amount)}</p>
+                {canViewPayments && (
+                  <Link to="/admin/payments" className="inline-block mt-1.5 text-xs font-medium text-forest underline">
+                    Manage Payment / Refund →
+                  </Link>
+                )}
               </div>
             </div>
 
@@ -261,7 +293,7 @@ export function OrdersPage() {
                       value={nextStatus}
                       onChange={(e) => setNextStatus(e.target.value)}
                     >
-                      {ORDER_STATUSES.map((s) => (
+                      {((ALLOWED_NEXT_STATUSES[selected.order_status] || ORDER_STATUSES)).map((s) => (
                         <option key={s} value={s}>
                           {s}
                         </option>
@@ -303,6 +335,12 @@ export function OrdersPage() {
                     onChange={(e) => setTrackingUrl(e.target.value)}
                   />
                 </div>
+                <Input
+                  label="Status / Shipment Audit Note (Optional)"
+                  placeholder="Reason or dispatch note logged in status history..."
+                  value={transitionNote}
+                  onChange={(e) => setTransitionNote(e.target.value)}
+                />
                 <Button type="submit" loading={saving}>
                   Update Order &amp; Tracking
                 </Button>
@@ -316,7 +354,7 @@ export function OrdersPage() {
                   <thead className="bg-ivory-secondary text-taupe uppercase">
                     <tr>
                       <th className="px-3 py-2 text-left">Item</th>
-                      <th className="px-3 py-2 text-left">SKU</th>
+                      <th className="px-3 py-2 text-left">SKU / HSN</th>
                       <th className="px-3 py-2 text-right">Qty</th>
                       <th className="px-3 py-2 text-right">Total</th>
                     </tr>
@@ -327,7 +365,10 @@ export function OrdersPage() {
                         <td className="px-3 py-2">
                           {it.product_name_snapshot} — {it.variant_name_snapshot}
                         </td>
-                        <td className="px-3 py-2 font-mono">{it.sku_snapshot}</td>
+                        <td className="px-3 py-2 font-mono">
+                          {it.sku_snapshot}
+                          {it.hsn_snapshot ? ` · HSN ${it.hsn_snapshot}` : ''}
+                        </td>
                         <td className="px-3 py-2 text-right">{it.quantity}</td>
                         <td className="px-3 py-2 text-right tabular-nums">
                           {formatINR(it.line_total)}

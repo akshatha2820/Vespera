@@ -12,6 +12,7 @@ import { PricingPage } from '@/pages/admin/PricingPage';
 import { TaxesPage } from '@/pages/admin/TaxesPage';
 import { CouponsPage } from '@/pages/admin/CouponsPage';
 import { OrdersPage } from '@/pages/admin/OrdersPage';
+import { PaymentsPage } from '@/pages/admin/PaymentsPage';
 import { CustomersPage } from '@/pages/admin/CustomersPage';
 import { StaffPage } from '@/pages/admin/StaffPage';
 import { BannersPage } from '@/pages/admin/BannersPage';
@@ -112,6 +113,14 @@ export default function AdminRoutes() {
             element={
               <ProtectedRoute resource="orders">
                 <OrdersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="payments"
+            element={
+              <ProtectedRoute resource="payments">
+                <PaymentsPage />
               </ProtectedRoute>
             }
           />

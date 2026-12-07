@@ -47,6 +47,9 @@ Deno.serve(async (req) => {
     let actorId: string | null = null;
     const isCronCaller = Boolean(cronSecret && reqCronSecret && reqCronSecret === cronSecret);
 
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const action = typeof body.action === 'string' ? body.action.trim() : 'reconcile';
+
     if (!isCronCaller) {
       const authHeader = req.headers.get('Authorization') ?? '';
       if (!authHeader.startsWith('Bearer ')) {
@@ -59,12 +62,22 @@ Deno.serve(async (req) => {
         return jsonResponse(401, { error: 'UNAUTHORIZED: Invalid session.' }, corsOrigin);
       }
 
-      const { data: canResync } = await callerClient.rpc('has_permission', {
-        target_resource: 'payments',
-        target_action: 'edit',
-      });
-      if (!canResync) {
-        return jsonResponse(403, { error: 'FORBIDDEN: payments:edit permission required.' }, corsOrigin);
+      if (action === 'retry_webhook') {
+        const { data: canRetryWebhook } = await callerClient.rpc('has_permission', {
+          target_resource: 'webhooks',
+          target_action: 'edit',
+        });
+        if (!canRetryWebhook) {
+          return jsonResponse(403, { error: 'FORBIDDEN: webhooks:edit permission required.' }, corsOrigin);
+        }
+      } else {
+        const { data: canResync } = await callerClient.rpc('has_permission', {
+          target_resource: 'payments',
+          target_action: 'edit',
+        });
+        if (!canResync) {
+          return jsonResponse(403, { error: 'FORBIDDEN: payments:edit permission required.' }, corsOrigin);
+        }
       }
 
       const { data: withinLimit } = await serviceClient.rpc('check_payment_rate_limit', {
@@ -77,7 +90,160 @@ Deno.serve(async (req) => {
       }
     }
 
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (action === 'retry_webhook' && !isCronCaller) {
+      const webhookEventId =
+        typeof body.webhookEventId === 'string' ? body.webhookEventId.trim() : '';
+      if (!webhookEventId) {
+        return jsonResponse(400, { error: 'INVALID_INPUT: webhookEventId is required.' }, corsOrigin);
+      }
+
+      const { data: evRow, error: evErr } = await serviceClient
+        .from('webhook_events')
+        .select('*')
+        .eq('id', webhookEventId)
+        .maybeSingle();
+      if (evErr || !evRow) {
+        return jsonResponse(404, { error: 'NOT_FOUND: Webhook event not found.' }, corsOrigin);
+      }
+
+      const payload = (evRow.raw_payload ?? {}) as Record<string, unknown>;
+      const payloadWrap = (payload.payload ?? {}) as Record<string, { entity?: Record<string, unknown> }>;
+      const payEntity = payloadWrap.payment?.entity;
+      const ordEntity = payloadWrap.order?.entity;
+      const refundEntity = payloadWrap.refund?.entity;
+      const eventType = String(evRow.event_type || payload.event || '');
+
+      let relatedOrderId: string | null = evRow.related_order_id || null;
+      let relatedPaymentId: string | null = evRow.related_payment_id || null;
+
+      try {
+        if (
+          eventType === 'payment.captured' ||
+          eventType === 'order.paid' ||
+          eventType === 'payment.authorized'
+        ) {
+          const rzpOrderId = String(payEntity?.order_id || ordEntity?.id || '').trim();
+          const rzpPaymentId = String(payEntity?.id || '').trim();
+          if (rzpOrderId && !relatedOrderId) {
+            const { data: rzpOrdRow } = await serviceClient
+              .from('razorpay_orders')
+              .select('order_id')
+              .eq('razorpay_order_id', rzpOrderId)
+              .maybeSingle();
+            relatedOrderId = rzpOrdRow?.order_id || null;
+          }
+          if (relatedOrderId && rzpPaymentId && payEntity) {
+            const { data: confirmRes, error: confirmErr } = await serviceClient.rpc(
+              'confirm_online_payment_atomic',
+              {
+                p_order_id: relatedOrderId,
+                p_razorpay_order_id: rzpOrderId,
+                p_razorpay_payment_id: rzpPaymentId,
+                p_amount_paise: Number(payEntity.amount || 0),
+                p_currency: String(payEntity.currency || 'INR'),
+                p_gateway_method: {
+                  method: payEntity.method || null,
+                  bank: payEntity.bank || null,
+                  wallet: payEntity.wallet || null,
+                  vpa: payEntity.vpa || null,
+                },
+                p_fee_paise: Number(payEntity.fee || 0),
+                p_tax_paise: Number(payEntity.tax || 0),
+                p_require_ownership_check: false,
+              },
+            );
+            if (confirmErr) throw confirmErr;
+            relatedPaymentId = confirmRes?.payment_id || relatedPaymentId;
+          }
+        } else if (eventType === 'payment.failed' && payEntity) {
+          const rzpOrderId = String(payEntity.order_id || '').trim();
+          const rzpPaymentId = String(payEntity.id || '').trim();
+          if (rzpOrderId && !relatedOrderId) {
+            const { data: rzpOrdRow } = await serviceClient
+              .from('razorpay_orders')
+              .select('order_id')
+              .eq('razorpay_order_id', rzpOrderId)
+              .maybeSingle();
+            relatedOrderId = rzpOrdRow?.order_id || null;
+          }
+          if (relatedOrderId) {
+            await serviceClient.rpc('fail_or_cancel_online_payment_atomic', {
+              p_order_id: relatedOrderId,
+              p_razorpay_order_id: rzpOrderId,
+              p_razorpay_payment_id: rzpPaymentId,
+              p_status: 'failed',
+              p_error_code: String(payEntity.error_code || 'GATEWAY_FAILED'),
+              p_error_description: String(payEntity.error_description || 'Payment failed'),
+              p_release_reservation: false,
+            });
+          }
+        } else if (
+          (eventType === 'refund.created' ||
+            eventType === 'refund.processed' ||
+            eventType === 'refund.failed') &&
+          refundEntity
+        ) {
+          const rzpRefundId = String(refundEntity.id || '').trim();
+          const { data: existingRefund } = await serviceClient
+            .from('refunds')
+            .select('id, payment_id, order_id')
+            .eq('razorpay_refund_id', rzpRefundId)
+            .maybeSingle();
+          if (existingRefund) {
+            relatedOrderId = existingRefund.order_id;
+            relatedPaymentId = existingRefund.payment_id;
+            const nextStatus =
+              eventType === 'refund.processed'
+                ? 'processed'
+                : eventType === 'refund.failed'
+                  ? 'failed'
+                  : 'pending';
+            await serviceClient
+              .from('refunds')
+              .update({
+                status: nextStatus,
+                processed_at: nextStatus === 'processed' ? new Date().toISOString() : null,
+              })
+              .eq('id', existingRefund.id);
+          }
+        }
+
+        await serviceClient
+          .from('webhook_events')
+          .update({
+            processing_status: 'processed',
+            processing_error: null,
+            related_order_id: relatedOrderId,
+            related_payment_id: relatedPaymentId,
+            processed_at: new Date().toISOString(),
+          })
+          .eq('id', webhookEventId);
+
+        if (actorId) {
+          await serviceClient.from('activity_logs').insert({
+            actor_id: actorId,
+            action: 'webhook_event_retried',
+            resource_type: 'webhook_event',
+            resource_id: webhookEventId,
+            metadata: { event_type: eventType, related_order_id: relatedOrderId },
+          });
+        }
+
+        return jsonResponse(
+          200,
+          { ok: true, webhookEventId, status: 'processed', relatedOrderId },
+          corsOrigin,
+        );
+      } catch (retryErr) {
+        const msg = retryErr instanceof Error ? retryErr.message : 'Retry failed';
+        await serviceClient
+          .from('webhook_events')
+          .update({ processing_status: 'failed', processing_error: msg })
+          .eq('id', webhookEventId);
+        return jsonResponse(500, { error: msg }, corsOrigin);
+      }
+    }
+
     const singleOrderId = typeof body.orderId === 'string' ? body.orderId.trim() : null;
     const thresholdMinutes = Math.max(1, Math.min(1440, Number(body.thresholdMinutes || 10)));
 

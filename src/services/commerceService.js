@@ -29,17 +29,46 @@ export async function listOrders() {
   return data ?? [];
 }
 
+/**
+ * Validated Order & Shipment Update (Phase 6 Hardening):
+ * Uses staff_update_order_status() + staff_upsert_shipment() RPCs so order status
+ * transitions, payment safety locks, stock release on cancellation, and activity
+ * logs are enforced strictly server-side instead of raw orders table updates.
+ */
 export async function updateOrderStatus(orderId, patch) {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('orders')
-    .update(patch)
-    .eq('id', orderId)
-    .select()
-    .single();
-  if (error) throw error;
-  await logAdminAction('order_updated', 'order', orderId, patch);
-  return data;
+
+  const { data: statusRes, error: statusErr } = await client.rpc('staff_update_order_status', {
+    p_order_id: orderId,
+    p_next_status: patch.order_status,
+    p_next_fulfilment: patch.fulfilment_status || null,
+    p_note: patch.note || '',
+  });
+  if (statusErr) throw statusErr;
+
+  const carrier = String(patch.carrier_name || '').trim();
+  const trackingNum = String(patch.tracking_number || '').trim();
+  const trackingUrl = String(patch.tracking_url || '').trim();
+  if (carrier || trackingNum || trackingUrl) {
+    const { error: shipErr } = await client.rpc('staff_upsert_shipment', {
+      p_order_id: orderId,
+      p_carrier_name: carrier || 'Courier',
+      p_tracking_number: trackingNum || null,
+      p_tracking_url: trackingUrl || null,
+      p_shipment_status:
+        patch.order_status === 'delivered'
+          ? 'delivered'
+          : patch.order_status === 'shipped'
+            ? 'dispatched'
+            : patch.fulfilment_status === 'in_transit'
+              ? 'in_transit'
+              : 'pending',
+      p_note: patch.note || '',
+    });
+    if (shipErr) throw shipErr;
+  }
+
+  return statusRes;
 }
 
 // ============================================================================
