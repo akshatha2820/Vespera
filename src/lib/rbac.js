@@ -153,6 +153,9 @@ export function mapStaffError(err) {
   if (raw.includes('RATE_LIMITED') || /rate limit|too many requests|429/i.test(raw)) {
     return 'Too many attempts in a short period. Wait a few minutes and try again.';
   }
+  if (raw.includes('EDGE_DELETE_REQUIRES_DEPLOY')) {
+    return 'Permanent account deletion requires deploying manage-staff Edge Function. You can deactivate this staff account instead.';
+  }
   if (/FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw)) {
     return 'Creation service is unreachable or not deployed yet. Use "Link Existing Account (Path C)" or ask the owner to deploy manage-staff.';
   }

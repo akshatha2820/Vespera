@@ -1092,7 +1092,12 @@ export function StaffDetailModal({
     try {
       if (confirmEdgeAction === 'reset_password') {
         const res = await resetStaffTempPassword(userId, 'temp_password');
-        pushToast('New one-time temporary password issued; sessions revoked.', 'success');
+        pushToast(
+          res?.edgeFallback
+            ? `Password reset email sent to ${res.email || detail.profile.email}; sessions revoked and reset enforced on next sign-in.`
+            : 'New one-time temporary password issued; sessions revoked.',
+          'success',
+        );
         setConfirmEdgeAction(null);
         await Promise.all([loadDetail(), onUpdated?.()]);
         if (res?.temporary_password) {

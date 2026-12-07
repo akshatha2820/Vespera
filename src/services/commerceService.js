@@ -398,6 +398,11 @@ export async function probeManageStaffHealth() {
   }
 }
 
+function isManageStaffUnavailableError(err) {
+  const raw = `${err?.code || ''} ${err?.message || ''}`;
+  return /FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw);
+}
+
 async function invokeManageStaff(payload) {
   const client = requireSupabase();
   const { data, error } = await client.functions.invoke('manage-staff', { body: payload });
@@ -475,9 +480,7 @@ export async function createStaffWithTempPassword({
       redirectTo,
     });
   } catch (err) {
-    const raw = `${err?.code || ''} ${err?.message || ''}`;
-    const isEdgeMissing =
-      /FunctionsFetchError|Failed to send a request|Failed to fetch|not deployed|404/i.test(raw);
+    const isEdgeMissing = isManageStaffUnavailableError(err);
     if (!isEdgeMissing || !temporaryPassword) {
       throw err;
     }
@@ -537,19 +540,67 @@ export async function createStaffWithTempPassword({
 }
 
 export async function resendStaffInvite(userId) {
-  return invokeManageStaff({
-    action: 'resend_invite',
-    userId,
-    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
-  });
+  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/staff/login` : undefined;
+  try {
+    return await invokeManageStaff({
+      action: 'resend_invite',
+      userId,
+      redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
+    });
+  } catch (err) {
+    if (!isManageStaffUnavailableError(err)) throw err;
+    const client = requireSupabase();
+    const detail = await getStaffDetail(userId);
+    const staffEmail = String(detail?.profile?.email || '').trim().toLowerCase();
+    if (!staffEmail) throw err;
+
+    const { error: resendErr } = await client.auth.resend({
+      type: 'signup',
+      email: staffEmail,
+      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
+    });
+    if (!resendErr) {
+      return { ok: true, email: staffEmail, edgeFallback: true };
+    }
+    const { error: resetErr } = await client.auth.resetPasswordForEmail(
+      staffEmail,
+      redirectTo ? { redirectTo } : undefined,
+    );
+    if (resetErr) throw resetErr;
+    return { ok: true, email: staffEmail, edgeFallback: true };
+  }
 }
 
 export async function resetStaffTempPassword(userId, mode = 'temp_password') {
-  return invokeManageStaff({
-    action: 'reset_password',
-    userId,
-    mode,
-  });
+  try {
+    return await invokeManageStaff({
+      action: 'reset_password',
+      userId,
+      mode,
+    });
+  } catch (err) {
+    if (!isManageStaffUnavailableError(err)) throw err;
+    const client = requireSupabase();
+    const detail = await getStaffDetail(userId);
+    const staffEmail = String(detail?.profile?.email || '').trim().toLowerCase();
+    if (!staffEmail) throw err;
+
+    const { error: markErr } = await client.rpc('mark_staff_password_reset_required', {
+      p_user_id: userId,
+      p_required: true,
+    });
+    if (markErr) throw markErr;
+    await client.rpc('revoke_staff_sessions', { p_user_id: userId }).catch(() => null);
+
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/staff/login` : undefined;
+    const { error: resetErr } = await client.auth.resetPasswordForEmail(
+      staffEmail,
+      redirectTo ? { redirectTo } : undefined,
+    );
+    if (resetErr) throw resetErr;
+    return { ok: true, mode: 'recovery_email', email: staffEmail, edgeFallback: true };
+  }
 }
 
 export async function setStaffActiveWithRevoke(userId, isActive, reason = null) {
@@ -561,9 +612,8 @@ export async function setStaffActiveWithRevoke(userId, isActive, reason = null) 
       reason: reason || null,
     });
   } catch (err) {
-    const raw = String(err?.message || '');
     // Fallback cleanly to SQL RPC + session revocation if Edge Function is not yet deployed
-    if (/FunctionsFetchError|Failed to fetch|not deployed|404/i.test(raw)) {
+    if (isManageStaffUnavailableError(err)) {
       const client = requireSupabase();
       await setStaffActiveStatus(userId, isActive, reason);
       if (!isActive) {
@@ -579,8 +629,7 @@ export async function forceSignOutStaff(userId) {
   try {
     return await invokeManageStaff({ action: 'force_sign_out', userId });
   } catch (err) {
-    const raw = String(err?.message || '');
-    if (/FunctionsFetchError|Failed to fetch|not deployed|404/i.test(raw)) {
+    if (isManageStaffUnavailableError(err)) {
       const client = requireSupabase();
       const { data, error } = await client.rpc('revoke_staff_sessions', { p_user_id: userId });
       if (error) throw error;
@@ -591,11 +640,20 @@ export async function forceSignOutStaff(userId) {
 }
 
 export async function deleteUnusedStaffMember(userId) {
-  return invokeManageStaff({
-    action: 'delete_unused',
-    userId,
-    confirmDelete: true,
-  });
+  try {
+    return await invokeManageStaff({
+      action: 'delete_unused',
+      userId,
+      confirmDelete: true,
+    });
+  } catch (err) {
+    if (isManageStaffUnavailableError(err)) {
+      throw new Error(
+        'EDGE_DELETE_REQUIRES_DEPLOY: Permanent deletion requires the manage-staff Edge Function. You can deactivate the account instead.',
+      );
+    }
+    throw err;
+  }
 }
 
 export async function listNotifications() {

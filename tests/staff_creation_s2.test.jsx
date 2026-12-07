@@ -223,6 +223,9 @@ describe('Staff Creation Milestone S2 — Paths A & B, One-Time Credentials & Ed
   it('maps Edge error codes and enforces server-side security invariants in manage-staff/index.ts', () => {
     expect(mapStaffError(new Error('AUTH_USER_EXISTS: dup'))).toMatch(/Link Existing Account/i);
     expect(mapStaffError(new Error('STAFF_HAS_HISTORY: used'))).toMatch(/Deactivate it instead/i);
+    expect(mapStaffError(new Error('EDGE_DELETE_REQUIRES_DEPLOY: missing'))).toMatch(
+      /deactivate this staff account instead/i,
+    );
 
     const edgeSource = fs.readFileSync(
       path.join(ROOT, 'supabase/functions/manage-staff/index.ts'),
@@ -234,6 +237,7 @@ describe('Staff Creation Milestone S2 — Paths A & B, One-Time Credentials & Ed
     expect(edgeSource).toContain('check_and_increment_staff_rate_limit');
     expect(edgeSource).toContain('adminClient.auth.admin.deleteUser');
     expect(edgeSource).toContain('crypto.getRandomValues');
+    expect(edgeSource).toContain('vercel\\.app');
     expect(edgeSource).not.toContain('--no-verify-jwt');
   });
 });

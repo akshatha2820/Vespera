@@ -197,19 +197,25 @@ async function sendStaffCredentialsEmail(params: {
   }
 }
 
+function isOriginAllowed(origin: string | null, allowed: Set<string>): boolean {
+  if (!origin) return true;
+  if (allowed.has(origin)) return true;
+  return /^https:\/\/vespera(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin);
+}
+
 function resolveRedirectUrl(origin: string | null, requested: unknown): string | undefined {
   const allowed = getAllowedOrigins();
   if (typeof requested === 'string' && requested.startsWith('http')) {
     try {
       const parsed = new URL(requested);
-      if (allowed.has(parsed.origin)) {
+      if (isOriginAllowed(parsed.origin, allowed)) {
         return `${parsed.origin}/staff`;
       }
     } catch {
       // Ignore malformed redirect URL
     }
   }
-  if (origin && allowed.has(origin)) {
+  if (origin && isOriginAllowed(origin, allowed)) {
     return `${origin}/staff`;
   }
   const primary = Array.from(allowed)[0];
@@ -220,7 +226,7 @@ Deno.serve(async (req: Request) => {
   const origin = req.headers.get('Origin');
   const allowedOrigins = getAllowedOrigins();
 
-  if (origin && !allowedOrigins.has(origin)) {
+  if (origin && !isOriginAllowed(origin, allowedOrigins)) {
     return jsonResponse(
       403,
       {
