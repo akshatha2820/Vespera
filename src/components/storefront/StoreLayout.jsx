@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
   ArrowRight,
@@ -36,7 +36,35 @@ export function StoreLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileShopExpanded, setMobileShopExpanded] = useState(false);
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
+  const megaMenuCloseTimerRef = useRef(null);
+  const headerRef = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
+
+  const openMegaMenu = () => {
+    if (megaMenuCloseTimerRef.current) {
+      clearTimeout(megaMenuCloseTimerRef.current);
+      megaMenuCloseTimerRef.current = null;
+    }
+    setMegaMenuOpen(true);
+  };
+
+  const scheduleCloseMegaMenu = () => {
+    if (megaMenuCloseTimerRef.current) {
+      clearTimeout(megaMenuCloseTimerRef.current);
+    }
+    megaMenuCloseTimerRef.current = setTimeout(() => {
+      setMegaMenuOpen(false);
+      megaMenuCloseTimerRef.current = null;
+    }, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (megaMenuCloseTimerRef.current) {
+        clearTimeout(megaMenuCloseTimerRef.current);
+      }
+    };
+  }, []);
   const [featuredItem, setFeaturedItem] = useState(null);
 
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -61,13 +89,25 @@ export function StoreLayout() {
   }, []);
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!mobileMenuOpen && !megaMenuOpen) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        setMegaMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e) => {
+      if (megaMenuOpen && headerRef.current && !headerRef.current.contains(e.target)) {
+        setMegaMenuOpen(false);
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [mobileMenuOpen]);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [mobileMenuOpen, megaMenuOpen]);
 
   const activeThreshold = shippingRules.find((r) => r.free_shipping_threshold != null)
     ?.free_shipping_threshold;
@@ -133,6 +173,7 @@ export function StoreLayout() {
 
       {/* Header */}
       <header
+        ref={headerRef}
         className={[
           'sticky top-0 z-40 transition-all duration-300',
           scrolled
@@ -172,7 +213,7 @@ export function StoreLayout() {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-8">
+          <nav aria-label="Primary" className="hidden md:flex h-full items-center gap-8">
             <NavLink
               to="/"
               end
@@ -187,14 +228,14 @@ export function StoreLayout() {
               Home
             </NavLink>
             <div
-              className="relative"
-              onMouseEnter={() => setMegaMenuOpen(true)}
-              onMouseLeave={() => setMegaMenuOpen(false)}
+              className="relative flex h-full items-center"
+              onMouseEnter={openMegaMenu}
+              onMouseLeave={scheduleCloseMegaMenu}
             >
               <NavLink
                 to="/shop"
-                onFocus={() => setMegaMenuOpen(true)}
-                onClick={() => setMegaMenuOpen(false)}
+                onFocus={openMegaMenu}
+                onClick={openMegaMenu}
                 aria-expanded={megaMenuOpen}
                 className={({ isActive }) =>
                   `inline-flex items-center gap-1 text-[15px] font-medium transition-colors py-2 border-b ${
@@ -325,9 +366,9 @@ export function StoreLayout() {
         {/* Desktop Shop Mega-Menu (DESIGN.md §6.3) */}
         {megaMenuOpen && (
           <div
-            onMouseEnter={() => setMegaMenuOpen(true)}
-            onMouseLeave={() => setMegaMenuOpen(false)}
-            className="hidden md:block absolute inset-x-0 top-full border-t border-b border-cream-300 bg-cream-50/95 backdrop-blur-md shadow-lg"
+            onMouseEnter={openMegaMenu}
+            onMouseLeave={scheduleCloseMegaMenu}
+            className="hidden md:block absolute inset-x-0 top-full z-50 border-t border-b border-cream-300 bg-cream-50 shadow-lg"
           >
             <div className="mx-auto max-w-[1280px] px-8 xl:px-16 py-8 grid grid-cols-12 gap-8">
               <div className="col-span-4 space-y-3">
@@ -380,7 +421,7 @@ export function StoreLayout() {
                   <Link
                     to={`/products/${featuredItem.slug}`}
                     onClick={() => setMegaMenuOpen(false)}
-                    className="group flex items-center gap-4 rounded-md border border-cream-300 bg-cream-100/70 p-4 hover:border-forest-800 transition-colors"
+                    className="group flex items-center gap-4 rounded-md border border-cream-300 bg-cream-100 p-4 hover:border-forest-800 transition-colors"
                   >
                     <div className="w-24 shrink-0">
                       <ArchFrame aspect="aspect-[4/5]">

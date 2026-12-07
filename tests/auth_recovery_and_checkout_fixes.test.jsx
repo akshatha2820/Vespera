@@ -10,6 +10,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import StaffRoutes from '@/pages/staff/StaffPortalPages';
 import { CartPage } from '@/pages/storefront/CartPage';
 import { CheckoutPage } from '@/pages/storefront/CheckoutPage';
+import { StoreLayout } from '@/components/storefront/StoreLayout';
 
 const authMocks = {
   requestPasswordReset: vi.fn(async () => true),
@@ -83,11 +84,12 @@ vi.mock('@/services/storefrontService', async () => {
       store: { dispatch_time_text: 'Ships in 24–48 hrs' },
       shipping_rules: [],
       categories: [],
-      scent_families: [],
+      scent_families: [{ id: 'sf-1', name: 'Woody & Oud', slug: 'woody-oud' }],
       banners: [],
       content_sections: [],
       indian_states: [{ name: 'Maharashtra', code: 'MH' }],
     })),
+    fetchPublicCatalogue: vi.fn(async () => []),
     fetchPublicOffers: vi.fn(async () => []),
     calculateStorefrontQuote: (...args) => mockCalculateQuote(...args),
     placeCodOrder: vi.fn(),
@@ -295,5 +297,32 @@ describe('Auth Recovery, Forgot Email Help, Promo Toggle & Checkout Fixes', () =
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Have a promo code\? \(Optional\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Place Cash on Delivery Order/i })).toBeDisabled();
+  });
+
+  it('StoreLayout Shop mega-menu stays open cleanly when moving pointer from Shop down to dropdown items', async () => {
+    renderStore(<StoreLayout />, '/shop');
+
+    const shopLinks = await screen.findAllByRole('link', { name: /^Shop$/i });
+    const desktopShopLink = shopLinks[0];
+    fireEvent.mouseEnter(desktopShopLink.parentElement);
+
+    const heading = await screen.findByText('By Scent Family');
+    const panel = heading.closest('div.bg-cream-50');
+    expect(panel).toBeInTheDocument();
+
+    // Moving cursor across header gap toward panel must not immediately vanish
+    fireEvent.mouseLeave(desktopShopLink.parentElement);
+    fireEvent.mouseEnter(panel);
+    expect(screen.getByText('By Scent Family')).toBeInTheDocument();
+
+    // Clicking Shop trigger while on /shop also keeps menu open
+    fireEvent.click(desktopShopLink);
+    expect(screen.getByText('By Scent Family')).toBeInTheDocument();
+
+    // Pressing Escape closes cleanly
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByText('By Scent Family')).not.toBeInTheDocument();
+    });
   });
 });

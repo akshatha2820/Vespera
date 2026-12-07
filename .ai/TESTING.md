@@ -7,9 +7,9 @@
 
 ## Latest Test Results (2026-12-07 — Auth Recovery & Cart/Checkout Fixes)
 - `npm run lint`: **Passed** (`0` errors, `0` warnings)
-- `npm test`: **Passed** (`17` test files, `68` tests passed)
+- `npm test`: **Passed** (`17` test files, `69` tests passed)
   - [staff_edge_fallback.test.js](file:///c:/Vespera/tests/staff_edge_fallback.test.js) (`3/3`): `resetStaffTempPassword` (`mark_staff_password_reset_required` + `revoke_staff_sessions` + `resetPasswordForEmail`), `resendStaffInvite`, and `deleteUnusedStaffMember` (`EDGE_DELETE_REQUIRES_DEPLOY`) fallbacks when `manage-staff` returns `FunctionsFetchError` (`404`).
-  - [auth_recovery_and_checkout_fixes.test.jsx](file:///c:/Vespera/tests/auth_recovery_and_checkout_fixes.test.jsx) (`4/4`): Customer/Admin/Staff Forgot Password (`requestPasswordReset`), Forgot Email help, `PASSWORD_RECOVERY` Set New Password completion (`completePasswordRecovery`), `CartPage` SQL `available=true` stock fix + collapsed promo toggle + `quote?.coupon_message` error when `coupon_code` is `null`, and `CheckoutPage` optional promo toggle + inline disabled-COD warning (`cod_available: false`).
+  - [auth_recovery_and_checkout_fixes.test.jsx](file:///c:/Vespera/tests/auth_recovery_and_checkout_fixes.test.jsx) (`5/5`): Customer/Admin/Staff Forgot Password (`requestPasswordReset`), Forgot Email help, `PASSWORD_RECOVERY` Set New Password completion (`completePasswordRecovery`), `CartPage` SQL `available=true` stock fix + collapsed promo toggle + `quote?.coupon_message` error when `coupon_code` is `null`, `CheckoutPage` optional promo toggle + inline disabled-COD warning (`cod_available: false`), and `StoreLayout` Shop mega-menu hover-grace + opaque backdrop + Escape handling.
   - [auth_resilience.test.jsx](file:///c:/Vespera/tests/auth_resilience.test.jsx) (`3/3`): non-blocking `TOKEN_REFRESHED`/same-user refreshes (`loading` stays `false`), `getSession` boot timeout recovery (`8_000ms`), background permission timeout preservation & `TOKEN_REFRESH_FAILED` cleanup.
   - [database_sql.test.js](file:///c:/Vespera/tests/database_sql.test.js) (`5/5`): 52 numbered sections, zero `DROP TABLE`/`DROP SCHEMA`, RLS enabled & policies defined for every table, Phase 3 & Section 51–52 functions/guards (`link_existing_auth_user_to_staff`, `create_staff_profile_record`, `guard_profile_direct_mutation`, `revoke_staff_sessions`, `delete_unused_staff_account`), Storage buckets/policies.
   - [rbac.test.js](file:///c:/Vespera/tests/rbac.test.js) (`5/5`): RBAC permission matrix parity & designated Admin switch helper (`canShowAdminSwitchButton`).
@@ -25,7 +25,7 @@
   - [storefront_account.test.jsx](file:///c:/Vespera/tests/storefront_account.test.jsx) (`3/3`): `AccountAddressesPage` CRUD & validation, `AccountOrdersPage` + Reorder, `AccountOrderDetailPage` tracking & timeline.
   - [storefront_checkout_tracking.test.jsx](file:///c:/Vespera/tests/storefront_checkout_tracking.test.jsx) (`3/3`): `paymentAdapter` Razorpay stub boundary & `toPaise`, idempotent guest COD `CheckoutPage` -> `OrderConfirmationPage` one-time token, `TrackOrderPage` lookup & cancellation submission.
   - [storefront_reviews_content.test.jsx](file:///c:/Vespera/tests/storefront_reviews_content.test.jsx) (`2/2`): Verified buyer review submission on `ProductDetailPage`, `[OWNER TO PROVIDE]` legal page banner.
-- `npm run build`: **Passed** (`6.99s`; `dist/assets/index-D8RHDs-M.js` `433.58 kB`, `AdminRoutes-Uj7EH10N.js` `161.97 kB`, `StaffPortalPages-CGLdHyTH.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
+- `npm run build`: **Passed** (`11.29s`; `dist/assets/index-BGH59gSp.js` `434.01 kB`, `AdminRoutes-CntW72fo.js` `161.97 kB`, `StaffPortalPages-BqJGF94j.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
 - **Live Browser QA (`http://127.0.0.1:4173/` production preview):** Desktop (`1440×900`) opaque Search overlay, unobstructed top-right toast + opaque `MiniCartDrawer`, and Mobile (`375×812`) zero horizontal overflow + crisp 2-col cards + opaque `Filter Collection` drawer verified cleanly.
 
 ## Feature-to-Database Traceability Matrix (Phase 2)
