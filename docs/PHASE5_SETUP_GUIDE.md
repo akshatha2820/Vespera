@@ -92,3 +92,96 @@ Record each Pass/Fail result and screenshot/date back into `.ai/TESTING.md`:
 ---
 
 *Next milestones (P2 Database Foundation SQL verification queries, P5 Razorpay webhooks & live test payments, P7 SMTP deliverability checks) will be appended to this guide as each milestone is delivered.*
+
+
+---
+
+## Milestone P2 — Database Foundation (Manual SQL Execution & Verification)
+
+> **Important PostgreSQL Execution Order (`55P04` Safe):** PostgreSQL requires new `ALTER TYPE ... ADD VALUE` enum labels to commit before direct `INSERT` statements (Section 59) reference `'pending_payment'`, `'payment_failed'`, or `'refunded'`. Run **Part A** first, wait for `Success`, then run **Part B**.
+
+### 1. Execute Consolidated SQL Sections `53–59`
+Open **Supabase Dashboard → SQL Editor → New query** and run:
+
+1. **Part A (Enum Extensions — Section 53 Step 1):**
+   - Copy lines from `-- [P2 STEP 1 OF 2]` through `ALTER TYPE invoice_type_enum ADD VALUE IF NOT EXISTS 'bill_of_supply';` in [database_setup.sql](file:///c:/Vespera/database/database_setup.sql).
+   - Click **Run** and confirm `Success. No rows returned`.
+2. **Part B (Schema, Settings, Payments, Invoices, Functions, RLS & Permissions — Sections 53 Step 2 through 59):**
+   - Copy from `-- [P2 STEP 2 OF 2]` to the end of [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`SECTION 59`).
+   - Click **Run** and confirm `Success`.
+3. *(If not yet re-run from earlier Phase 2/hotfix):* Also ensure **Sections 39–40** (`calculate_storefront_quote` `v_coupon_code` + `cod_available` fix and `sha256` guest token fix) in `database/database_setup.sql` are up to date in your database.
+
+### 2. SQL Verification Queries (Run & Confirm Results)
+Paste these verification queries into **Supabase SQL Editor** after running Part A & Part B:
+
+```sql
+-- 1. Confirm all 13 new tables exist with RLS enabled (rowsecurity = true)
+SELECT tablename, rowsecurity
+FROM pg_tables
+WHERE schemaname = 'public'
+  AND tablename IN (
+    'payment_settings', 'email_settings', 'payments', 'razorpay_orders',
+    'payment_attempts', 'webhook_events', 'refunds', 'payment_reconciliation_cases',
+    'invoice_sequences', 'credit_notes', 'credit_note_items',
+    'email_outbox', 'serviceable_pincodes'
+  )
+ORDER BY tablename;
+
+-- 2. Confirm private invoices bucket (public MUST be false)
+SELECT id, public FROM storage.buckets WHERE id = 'invoices';
+
+-- 3. Confirm UT-without-legislature GST split flags (must be 5 UTs: AN, CH, DH, LA, LD)
+SELECT code, name, gst_state_code, is_union_territory, is_ut_without_legislature
+FROM public.indian_states
+WHERE is_ut_without_legislature = true
+ORDER BY code;
+
+-- 4. Confirm zero client write policies on gateway/immutable tables
+SELECT tablename, policyname, cmd
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename IN (
+    'payments', 'razorpay_orders', 'payment_attempts', 'webhook_events',
+    'refunds', 'invoices', 'invoice_items', 'invoice_sequences',
+    'credit_notes', 'credit_note_items', 'email_outbox'
+  )
+  AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL');
+-- Expected: 0 rows returned!
+
+-- 5. Confirm sensitive Phase 5 atomic routines are revoked from anon/authenticated
+SELECT p.proname, r.rolname, has_function_privilege(r.rolname, p.oid, 'EXECUTE') AS can_execute
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+CROSS JOIN (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)
+WHERE n.nspname = 'public'
+  AND p.proname IN (
+    'allocate_invoice_sequence',
+    'release_expired_payment_reservations',
+    'confirm_online_payment_atomic',
+    'record_refund_atomic'
+  )
+ORDER BY p.proname, r.rolname;
+-- Expected: can_execute = false for anon & authenticated, true for service_role!
+
+-- 6. Confirm Phase 5 permission catalog & default role assignment
+-- (Master Admin = 13 new permissions; Store Manager = ONLY payments:view + invoices:view)
+SELECT ar.slug, pm.resource, pm.action
+FROM public.role_permissions rp
+JOIN public.admin_roles ar ON ar.id = rp.role_id
+JOIN public.permissions pm ON pm.id = rp.permission_id
+WHERE pm.resource IN (
+  'payments', 'webhooks', 'invoices',
+  'settings_payments', 'settings_tax', 'settings_invoice',
+  'settings_business', 'settings_email', 'settings_shipping'
+)
+ORDER BY ar.slug, pm.resource, pm.action;
+```
+
+### 3. P2 Decision Mapping Note (`D-055`)
+Because existing `permission_action_enum` enforces the 7 fixed actions (`view`, `create`, `edit`, `delete`, `approve`, `export`, `manage_settings`), Phase 5 permissions map cleanly as:
+- `payments:view` -> payment list/detail inspection (Master Admin + Store Manager)
+- `payments:approve` -> issue Razorpay/manual refunds (Master Admin)
+- `payments:edit` -> re-sync Razorpay state & resolve reconciliation cases (Master Admin)
+- `webhooks:view` / `webhooks:edit` -> webhook log inspection & retry (Master Admin)
+- `invoices:view` / `invoices:create` -> invoice viewing/download (Master Admin + Store Manager view) & PDF issue/re-generation (Master Admin)
+- `settings_payments:manage_settings`, `settings_tax:manage_settings`, `settings_invoice:manage_settings`, `settings_business:manage_settings`, `settings_email:manage_settings`, `settings_shipping:manage_settings` (Master Admin)

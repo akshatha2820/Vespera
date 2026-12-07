@@ -9,7 +9,7 @@ Frontend `.env` / `.env.local`:
 - `VITE_ENABLE_DEV_PAYMENT_MOCK` (dev-only optional flag; `false` in [.env.example](file:///c:/Vespera/.env.example) and production)
 
 ## 2. Manual Database Execution
-- Follow [SUPABASE_MANUAL_SETUP.md](file:///c:/Vespera/docs/SUPABASE_MANUAL_SETUP.md), [STAFF_CREATION_SETUP_GUIDE.md](file:///c:/Vespera/docs/STAFF_CREATION_SETUP_GUIDE.md), and [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md) to execute [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`Sections 1–52`) in the Supabase SQL Editor.
+- Follow [SUPABASE_MANUAL_SETUP.md](file:///c:/Vespera/docs/SUPABASE_MANUAL_SETUP.md), [STAFF_CREATION_SETUP_GUIDE.md](file:///c:/Vespera/docs/STAFF_CREATION_SETUP_GUIDE.md), and [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md) to execute [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (`Sections 1–59`; run Section 53 Part A enums before Part B).
 
 ## 3. Supabase Auth & Edge Functions (`manage-staff`)
 - Source: `supabase/functions/manage-staff/index.ts` (deployed manually via `supabase functions deploy manage-staff` with JWT verification enabled).

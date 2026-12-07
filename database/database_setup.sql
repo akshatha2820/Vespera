@@ -6626,3 +6626,1184 @@ GRANT EXECUTE ON FUNCTION public.check_and_increment_staff_rate_limit(TEXT) TO a
 GRANT EXECUTE ON FUNCTION public.revoke_staff_sessions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.update_staff_email_admin(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_unused_staff_account(UUID) TO authenticated;
+
+
+-- ============================================================================
+-- SECTION 53: PHASE 5 ENUMS, UT FLAGS, BUSINESS/PAYMENT/EMAIL SETTINGS
+-- ============================================================================
+-- [P2 STEP 1 OF 2] Execute these ALTER TYPE statements first & let them commit before running Section 59 inserts:
+ALTER TYPE order_status_enum ADD VALUE IF NOT EXISTS 'pending_payment';
+ALTER TYPE order_status_enum ADD VALUE IF NOT EXISTS 'payment_failed';
+ALTER TYPE order_status_enum ADD VALUE IF NOT EXISTS 'refunded';
+
+ALTER TYPE payment_status_enum ADD VALUE IF NOT EXISTS 'pending';
+ALTER TYPE payment_status_enum ADD VALUE IF NOT EXISTS 'cancelled';
+ALTER TYPE payment_status_enum ADD VALUE IF NOT EXISTS 'refund_pending';
+ALTER TYPE payment_status_enum ADD VALUE IF NOT EXISTS 'disputed';
+
+ALTER TYPE invoice_type_enum ADD VALUE IF NOT EXISTS 'bill_of_supply';
+-- [P2 STEP 2 OF 2] Execute from here through Section 59 after Step 1 succeeds:
+
+-- Distinguish UTs without legislature (CGST + UTGST) vs UTs with legislature (DL, PY, JK = CGST + SGST)
+ALTER TABLE public.indian_states
+  ADD COLUMN IF NOT EXISTS is_ut_without_legislature BOOLEAN NOT NULL DEFAULT false;
+
+UPDATE public.indian_states
+SET is_ut_without_legislature = true
+WHERE code IN ('CH', 'DH', 'LD', 'AN', 'LA');
+
+ALTER TABLE public.invoice_settings
+  ADD COLUMN IF NOT EXISTS trade_name TEXT,
+  ADD COLUMN IF NOT EXISTS pan TEXT,
+  ADD COLUMN IF NOT EXISTS gst_registration_mode TEXT NOT NULL DEFAULT 'unregistered'
+    CHECK (gst_registration_mode IN ('unregistered', 'regular', 'composition')),
+  ADD COLUMN IF NOT EXISTS shipping_tax_mode TEXT NOT NULL DEFAULT 'apportion_goods_rate'
+    CHECK (shipping_tax_mode IN ('apportion_goods_rate', 'fixed_rate', 'exempt')),
+  ADD COLUMN IF NOT EXISTS shipping_fixed_tax_rate NUMERIC(5,2) NOT NULL DEFAULT 0
+    CHECK (shipping_fixed_tax_rate >= 0 AND shipping_fixed_tax_rate <= 100),
+  ADD COLUMN IF NOT EXISTS enable_round_off BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS invoice_issue_trigger TEXT NOT NULL DEFAULT 'online_paid_cod_shipped'
+    CHECK (invoice_issue_trigger IN ('online_paid_cod_shipped', 'all_confirmed', 'manual_only')),
+  ADD COLUMN IF NOT EXISTS print_bank_details BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS bank_details JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE public.tax_rates
+  ADD COLUMN IF NOT EXISTS rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps >= 0 AND rate_bps <= 10000),
+  ADD COLUMN IF NOT EXISTS label TEXT,
+  ADD COLUMN IF NOT EXISTS utgst_rate NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (utgst_rate >= 0 AND utgst_rate <= 100);
+
+ALTER TABLE public.product_variants
+  ADD COLUMN IF NOT EXISTS weight_grams INTEGER CHECK (weight_grams IS NULL OR weight_grams >= 0),
+  ADD COLUMN IF NOT EXISTS tax_category_id UUID REFERENCES public.tax_categories(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS hsn_code_override TEXT;
+
+-- Non-secret Razorpay gateway configuration (NEVER stores key_secret or webhook_secret)
+CREATE TABLE IF NOT EXISTS public.payment_settings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  gateway_mode TEXT NOT NULL DEFAULT 'test' CHECK (gateway_mode IN ('test', 'live')),
+  razorpay_key_id TEXT,
+  online_payments_enabled BOOLEAN NOT NULL DEFAULT false,
+  enabled_methods JSONB NOT NULL DEFAULT '{"upi": true, "card": true, "netbanking": true, "wallet": true}'::jsonb,
+  capture_mode TEXT NOT NULL DEFAULT 'automatic' CHECK (capture_mode IN ('automatic', 'manual')),
+  reservation_window_minutes INTEGER NOT NULL DEFAULT 30 CHECK (reservation_window_minutes BETWEEN 5 AND 120),
+  late_payment_policy TEXT NOT NULL DEFAULT 'manual_review' CHECK (late_payment_policy IN ('manual_review', 'auto_refund')),
+  post_payment_order_status order_status_enum NOT NULL DEFAULT 'confirmed',
+  last_webhook_verified_at TIMESTAMPTZ,
+  updated_by UUID REFERENCES public.profiles(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+INSERT INTO public.payment_settings (gateway_mode, online_payments_enabled)
+SELECT 'test', false
+WHERE NOT EXISTS (SELECT 1 FROM public.payment_settings);
+
+-- Non-secret transactional email configuration (provider API keys / SMTP passwords stay in Edge secrets)
+CREATE TABLE IF NOT EXISTS public.email_settings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider TEXT NOT NULL DEFAULT 'mock' CHECK (provider IN ('mock', 'resend', 'smtp')),
+  from_name TEXT NOT NULL DEFAULT 'Vespera',
+  from_address TEXT,
+  reply_to_address TEXT,
+  enabled_events JSONB NOT NULL DEFAULT '{"order_confirmed": true, "payment_failed": true, "payment_pending": true, "shipped": true, "delivered": true, "refunded": true, "invoice_ready": true}'::jsonb,
+  updated_by UUID REFERENCES public.profiles(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+INSERT INTO public.email_settings (provider, from_name)
+SELECT 'mock', 'Vespera'
+WHERE NOT EXISTS (SELECT 1 FROM public.email_settings);
+
+-- ============================================================================
+-- SECTION 54: PAYMENTS, ATTEMPTS, RAZORPAY ORDERS, WEBHOOKS & REFUNDS
+-- ============================================================================
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS reservation_expires_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS needs_payment_review BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS review_reason TEXT,
+  ADD COLUMN IF NOT EXISTS round_off_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS cgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cgst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS sgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (sgst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS utgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (igst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS tax_summary_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE public.order_items
+  ADD COLUMN IF NOT EXISTS hsn_snapshot TEXT,
+  ADD COLUMN IF NOT EXISTS utgst_rate_snapshot NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (utgst_rate_snapshot >= 0),
+  ADD COLUMN IF NOT EXISTS cgst_amount_snapshot NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cgst_amount_snapshot >= 0),
+  ADD COLUMN IF NOT EXISTS sgst_amount_snapshot NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (sgst_amount_snapshot >= 0),
+  ADD COLUMN IF NOT EXISTS utgst_amount_snapshot NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount_snapshot >= 0),
+  ADD COLUMN IF NOT EXISTS igst_amount_snapshot NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (igst_amount_snapshot >= 0),
+  ADD COLUMN IF NOT EXISTS is_complimentary BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
+  customer_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
+  method TEXT NOT NULL CHECK (method IN ('razorpay', 'cod', 'manual')),
+  status TEXT NOT NULL DEFAULT 'created' CHECK (
+    status IN ('created', 'attempted', 'authorized', 'paid', 'failed', 'cancelled', 'pending', 'refund_pending', 'partially_refunded', 'refunded', 'disputed')
+  ),
+  amount_paise BIGINT NOT NULL CHECK (amount_paise >= 0),
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
+  razorpay_payment_id TEXT UNIQUE,
+  gateway_method_detail JSONB NOT NULL DEFAULT '{}'::jsonb,
+  gateway_fee_paise BIGINT NOT NULL DEFAULT 0 CHECK (gateway_fee_paise >= 0),
+  gateway_tax_paise BIGINT NOT NULL DEFAULT 0 CHECK (gateway_tax_paise >= 0),
+  failure_code TEXT,
+  failure_reason TEXT,
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE TABLE IF NOT EXISTS public.razorpay_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
+  razorpay_order_id TEXT NOT NULL UNIQUE,
+  amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
+  receipt TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'attempted', 'paid', 'superseded', 'expired')),
+  superseded BOOLEAN NOT NULL DEFAULT false,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE TABLE IF NOT EXISTS public.payment_attempts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  payment_id UUID NOT NULL REFERENCES public.payments(id) ON DELETE CASCADE,
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
+  attempt_number INTEGER NOT NULL CHECK (attempt_number >= 1),
+  razorpay_order_id TEXT REFERENCES public.razorpay_orders(razorpay_order_id),
+  razorpay_payment_id TEXT,
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'attempted', 'authorized', 'paid', 'failed', 'cancelled')),
+  method_type TEXT,
+  error_code TEXT,
+  error_description TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  UNIQUE (order_id, attempt_number)
+);
+
+CREATE TABLE IF NOT EXISTS public.webhook_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider TEXT NOT NULL DEFAULT 'razorpay' CHECK (provider IN ('razorpay')),
+  event_id TEXT NOT NULL UNIQUE,
+  event_type TEXT NOT NULL,
+  signature_verified BOOLEAN NOT NULL DEFAULT false,
+  raw_payload JSONB NOT NULL,
+  processing_status TEXT NOT NULL DEFAULT 'received' CHECK (processing_status IN ('received', 'processed', 'ignored', 'failed')),
+  processing_error TEXT,
+  related_order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  related_payment_id UUID REFERENCES public.payments(id) ON DELETE SET NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  processed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS public.refunds (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  payment_id UUID NOT NULL REFERENCES public.payments(id) ON DELETE RESTRICT,
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
+  razorpay_refund_id TEXT UNIQUE,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
+  method TEXT NOT NULL DEFAULT 'razorpay' CHECK (method IN ('razorpay', 'cod_manual', 'manual')),
+  manual_reference TEXT,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processed', 'failed')),
+  initiated_by UUID REFERENCES public.profiles(id),
+  failure_reason TEXT,
+  processed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE TABLE IF NOT EXISTS public.payment_reconciliation_cases (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  case_type TEXT NOT NULL CHECK (
+    case_type IN (
+      'amount_mismatch',
+      'currency_mismatch',
+      'order_mismatch',
+      'duplicate_capture',
+      'expired_reservation_capture',
+      'stale_pending',
+      'refund_failure',
+      'ownership_mismatch'
+    )
+  ),
+  order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  payment_id UUID REFERENCES public.payments(id) ON DELETE SET NULL,
+  razorpay_order_id TEXT,
+  razorpay_payment_id TEXT,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'resolved')),
+  resolution_note TEXT,
+  reviewed_by UUID REFERENCES public.profiles(id),
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+-- ============================================================================
+-- SECTION 55: INVOICE SEQUENCES, CREDIT NOTES & IMMUTABILITY TRIGGERS
+-- ============================================================================
+ALTER TABLE public.invoices
+  ADD COLUMN IF NOT EXISTS series_code TEXT,
+  ADD COLUMN IF NOT EXISTS financial_year TEXT,
+  ADD COLUMN IF NOT EXISTS utgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS round_off_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pdf_storage_path TEXT,
+  ADD COLUMN IF NOT EXISTS amount_in_words TEXT,
+  ADD COLUMN IF NOT EXISTS payment_method_snapshot TEXT,
+  ADD COLUMN IF NOT EXISTS payment_status_snapshot TEXT;
+
+ALTER TABLE public.invoice_items
+  ADD COLUMN IF NOT EXISTS utgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount >= 0),
+  ADD COLUMN IF NOT EXISTS tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0),
+  ADD COLUMN IF NOT EXISTS is_shipping_line BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_complimentary BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.invoice_sequences (
+  series_code TEXT NOT NULL,
+  financial_year TEXT NOT NULL,
+  last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  PRIMARY KEY (series_code, financial_year)
+);
+
+CREATE TABLE IF NOT EXISTS public.credit_notes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  credit_note_number TEXT NOT NULL UNIQUE,
+  series_code TEXT NOT NULL,
+  financial_year TEXT NOT NULL,
+  original_invoice_id UUID NOT NULL REFERENCES public.invoices(id) ON DELETE RESTRICT,
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,
+  refund_id UUID REFERENCES public.refunds(id) ON DELETE RESTRICT,
+  seller_snapshot JSONB NOT NULL,
+  buyer_snapshot JSONB NOT NULL,
+  place_of_supply TEXT,
+  taxable_value NUMERIC(12,2) NOT NULL CHECK (taxable_value >= 0),
+  cgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cgst_amount >= 0),
+  sgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (sgst_amount >= 0),
+  utgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount >= 0),
+  igst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (igst_amount >= 0),
+  total_amount NUMERIC(12,2) NOT NULL CHECK (total_amount >= 0),
+  amount_in_words TEXT,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued')),
+  pdf_storage_path TEXT,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  issued_by UUID REFERENCES public.profiles(id)
+);
+
+CREATE TABLE IF NOT EXISTS public.credit_note_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  credit_note_id UUID NOT NULL REFERENCES public.credit_notes(id) ON DELETE RESTRICT,
+  invoice_item_id UUID REFERENCES public.invoice_items(id) ON DELETE RESTRICT,
+  description_snapshot TEXT NOT NULL,
+  hsn_snapshot TEXT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  taxable_value NUMERIC(12,2) NOT NULL CHECK (taxable_value >= 0),
+  cgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cgst_amount >= 0),
+  sgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (sgst_amount >= 0),
+  utgst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (utgst_amount >= 0),
+  igst_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (igst_amount >= 0),
+  line_total NUMERIC(12,2) NOT NULL CHECK (line_total >= 0)
+);
+
+-- Strictly enforce immutable invoices and credit notes across all application roles
+CREATE OR REPLACE FUNCTION public.prevent_issued_invoice_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Invoices and credit notes are immutable and cannot be deleted';
+  END IF;
+  IF TG_TABLE_NAME = 'credit_notes' OR OLD.status = 'issued' THEN
+    RAISE EXCEPTION 'Issued invoices and credit notes are immutable; issue a credit note instead';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.prevent_issued_invoice_item_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Invoice and credit-note line snapshots are immutable and cannot be deleted';
+  END IF;
+  RAISE EXCEPTION 'Invoice and credit-note line snapshots are immutable and cannot be modified';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prevent_issued_invoice_mutation ON public.invoices;
+CREATE TRIGGER trg_prevent_issued_invoice_mutation
+  BEFORE UPDATE OR DELETE ON public.invoices
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_issued_invoice_mutation();
+
+DROP TRIGGER IF EXISTS trg_prevent_credit_note_mutation ON public.credit_notes;
+CREATE TRIGGER trg_prevent_credit_note_mutation
+  BEFORE UPDATE OR DELETE ON public.credit_notes
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_issued_invoice_mutation();
+
+DROP TRIGGER IF EXISTS trg_prevent_invoice_items_mutation ON public.invoice_items;
+CREATE TRIGGER trg_prevent_invoice_items_mutation
+  BEFORE UPDATE OR DELETE ON public.invoice_items
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_issued_invoice_item_mutation();
+
+DROP TRIGGER IF EXISTS trg_prevent_credit_note_items_mutation ON public.credit_note_items;
+CREATE TRIGGER trg_prevent_credit_note_items_mutation
+  BEFORE UPDATE OR DELETE ON public.credit_note_items
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_issued_invoice_item_mutation();
+
+-- ============================================================================
+-- SECTION 56: EMAIL OUTBOX, SERVICEABLE PINCODES, INDEXES & TRIGGERS
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.email_outbox (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  idempotency_key TEXT UNIQUE,
+  email_type TEXT NOT NULL,
+  recipient_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  template_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'sending', 'sent', 'failed', 'cancelled')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  max_attempts INTEGER NOT NULL DEFAULT 5 CHECK (max_attempts >= 1),
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  last_error TEXT,
+  provider_message_id TEXT,
+  related_order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE TABLE IF NOT EXISTS public.serviceable_pincodes (
+  pincode TEXT PRIMARY KEY CHECK (pincode ~ '^[0-9]{6}$'),
+  city TEXT,
+  state TEXT,
+  is_serviceable BOOLEAN NOT NULL DEFAULT true,
+  cod_allowed BOOLEAN NOT NULL DEFAULT true,
+  extra_charge NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (extra_charge >= 0),
+  estimated_days TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+ALTER TABLE public.shipping_rules
+  ADD COLUMN IF NOT EXISTS threshold_basis TEXT NOT NULL DEFAULT 'post_discount'
+    CHECK (threshold_basis IN ('pre_discount', 'post_discount')),
+  ADD COLUMN IF NOT EXISTS estimated_delivery_text TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_orders_reservation_expires
+  ON public.orders (reservation_expires_at)
+  WHERE reservation_expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_payments_order ON public.payments (order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_customer ON public.payments (customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_razorpay_orders_order ON public.razorpay_orders (order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_attempts_order ON public.payment_attempts (order_id, attempt_number DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_events_status ON public.webhook_events (processing_status, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_refunds_payment ON public.refunds (payment_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_refunds_order ON public.refunds (order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_recon_cases_status ON public.payment_reconciliation_cases (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_invoices_order ON public.invoices (order_id);
+CREATE INDEX IF NOT EXISTS idx_credit_notes_invoice ON public.credit_notes (original_invoice_id);
+CREATE INDEX IF NOT EXISTS idx_email_outbox_pending
+  ON public.email_outbox (status, next_attempt_at)
+  WHERE status IN ('queued', 'failed');
+
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOR tbl IN
+    SELECT unnest(ARRAY[
+      'payment_settings',
+      'email_settings',
+      'payments',
+      'payment_attempts',
+      'refunds',
+      'payment_reconciliation_cases',
+      'email_outbox',
+      'serviceable_pincodes'
+    ])
+  LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_updated_at ON public.%I;', tbl, tbl);
+    EXECUTE format(
+      'CREATE TRIGGER trg_%I_updated_at BEFORE UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();',
+      tbl, tbl
+    );
+  END LOOP;
+END;
+$$;
+
+-- ============================================================================
+-- SECTION 57: ATOMIC PAYMENT, SEQUENCE, REFUND & PINCODE FUNCTIONS
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.get_financial_year_code(p_ts TIMESTAMPTZ DEFAULT timezone('utc', now()))
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN EXTRACT(MONTH FROM (p_ts AT TIME ZONE 'Asia/Kolkata')) >= 4 THEN
+      lpad((EXTRACT(YEAR FROM (p_ts AT TIME ZONE 'Asia/Kolkata'))::INTEGER % 100)::TEXT, 2, '0')
+      || '-'
+      || lpad(((EXTRACT(YEAR FROM (p_ts AT TIME ZONE 'Asia/Kolkata'))::INTEGER + 1) % 100)::TEXT, 2, '0')
+    ELSE
+      lpad(((EXTRACT(YEAR FROM (p_ts AT TIME ZONE 'Asia/Kolkata'))::INTEGER - 1) % 100)::TEXT, 2, '0')
+      || '-'
+      || lpad((EXTRACT(YEAR FROM (p_ts AT TIME ZONE 'Asia/Kolkata'))::INTEGER % 100)::TEXT, 2, '0')
+  END;
+$$;
+
+-- Gap-free row-locked sequence allocator (service_role / internal issuing transaction only)
+CREATE OR REPLACE FUNCTION public.allocate_invoice_sequence(
+  p_series_code TEXT,
+  p_financial_year TEXT
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_series TEXT := upper(trim(COALESCE(p_series_code, 'VSP')));
+  v_fy TEXT := trim(COALESCE(p_financial_year, public.get_financial_year_code()));
+  v_next INTEGER;
+BEGIN
+  INSERT INTO public.invoice_sequences (series_code, financial_year, last_number)
+  VALUES (v_series, v_fy, 0)
+  ON CONFLICT (series_code, financial_year) DO NOTHING;
+
+  SELECT last_number + 1 INTO v_next
+  FROM public.invoice_sequences
+  WHERE series_code = v_series
+    AND financial_year = v_fy
+  FOR UPDATE;
+
+  UPDATE public.invoice_sequences
+  SET last_number = v_next,
+      updated_at = timezone('utc', now())
+  WHERE series_code = v_series
+    AND financial_year = v_fy;
+
+  RETURN v_next;
+END;
+$$;
+
+-- Server-side pincode serviceability lookup (reports unconfigured when table is empty)
+CREATE OR REPLACE FUNCTION public.check_pincode_serviceability(p_pincode TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean TEXT := trim(COALESCE(p_pincode, ''));
+  v_has_rows BOOLEAN;
+  v_pin RECORD;
+BEGIN
+  IF v_clean !~ '^[0-9]{6}$' THEN
+    RETURN jsonb_build_object(
+      'configured', true,
+      'valid_format', false,
+      'serviceable', false,
+      'cod_allowed', false,
+      'extra_charge', 0,
+      'message', 'Enter a valid 6-digit Indian PIN code.'
+    );
+  END IF;
+
+  SELECT EXISTS (SELECT 1 FROM public.serviceable_pincodes LIMIT 1) INTO v_has_rows;
+  IF NOT v_has_rows THEN
+    RETURN jsonb_build_object(
+      'configured', false,
+      'valid_format', true,
+      'serviceable', true,
+      'cod_allowed', true,
+      'extra_charge', 0,
+      'estimated_days', NULL,
+      'message', 'Pincode list not configured; standard pan-India rules apply.'
+    );
+  END IF;
+
+  SELECT * INTO v_pin FROM public.serviceable_pincodes WHERE pincode = v_clean;
+  IF v_pin.pincode IS NULL OR NOT v_pin.is_serviceable THEN
+    RETURN jsonb_build_object(
+      'configured', true,
+      'valid_format', true,
+      'serviceable', false,
+      'cod_allowed', false,
+      'extra_charge', 0,
+      'message', 'Sorry, delivery is currently unavailable for PIN code ' || v_clean || '.'
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'configured', true,
+    'valid_format', true,
+    'serviceable', true,
+    'cod_allowed', v_pin.cod_allowed,
+    'extra_charge', COALESCE(v_pin.extra_charge, 0),
+    'estimated_days', v_pin.estimated_days,
+    'city', v_pin.city,
+    'state', v_pin.state
+  );
+END;
+$$;
+
+-- Row-locked lazy release of expired pending_payment stock reservations
+CREATE OR REPLACE FUNCTION public.release_expired_payment_reservations(p_limit INTEGER DEFAULT 50)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ord RECORD;
+  v_line RECORD;
+  v_count INTEGER := 0;
+BEGIN
+  PERFORM set_config('vespera.internal_rpc', 'on', true);
+
+  FOR v_ord IN
+    SELECT id, order_number
+    FROM public.orders
+    WHERE order_status::TEXT = 'pending_payment'
+      AND reservation_expires_at IS NOT NULL
+      AND reservation_expires_at < timezone('utc', now())
+    ORDER BY reservation_expires_at ASC
+    LIMIT GREATEST(1, LEAST(200, COALESCE(p_limit, 50)))
+    FOR UPDATE SKIP LOCKED
+  LOOP
+    FOR v_line IN
+      SELECT variant_id, quantity
+      FROM public.order_items
+      WHERE order_id = v_ord.id AND variant_id IS NOT NULL
+    LOOP
+      UPDATE public.inventory
+      SET reserved_stock = GREATEST(0, reserved_stock - v_line.quantity)
+      WHERE variant_id = v_line.variant_id;
+    END LOOP;
+
+    UPDATE public.orders
+    SET order_status = 'cancelled',
+        payment_status = CASE WHEN payment_status::TEXT IN ('pending', 'unpaid') THEN 'cancelled'::payment_status_enum ELSE payment_status END,
+        reservation_expires_at = NULL
+    WHERE id = v_ord.id;
+
+    UPDATE public.razorpay_orders
+    SET status = 'expired'
+    WHERE order_id = v_ord.id AND status IN ('created', 'attempted');
+
+    UPDATE public.payments
+    SET status = 'cancelled',
+        failure_reason = COALESCE(failure_reason, 'Reservation window expired before payment confirmation.')
+    WHERE order_id = v_ord.id AND status IN ('created', 'attempted', 'pending');
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$$;
+
+-- Shared atomic confirmation routine invoked ONLY by service_role Edge Functions (verify-payment / webhook / reconcile)
+CREATE OR REPLACE FUNCTION public.confirm_online_payment_atomic(
+  p_order_id UUID,
+  p_razorpay_order_id TEXT,
+  p_razorpay_payment_id TEXT,
+  p_amount_paise BIGINT,
+  p_currency TEXT,
+  p_gateway_method JSONB DEFAULT '{}'::jsonb,
+  p_fee_paise BIGINT DEFAULT 0,
+  p_tax_paise BIGINT DEFAULT 0,
+  p_caller_customer_id UUID DEFAULT NULL,
+  p_caller_guest_token_hash TEXT DEFAULT NULL,
+  p_require_ownership_check BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ord RECORD;
+  v_rzp RECORD;
+  v_pay RECORD;
+  v_cfg RECORD;
+  v_line RECORD;
+  v_expected_paise BIGINT;
+  v_next_order_status order_status_enum;
+  v_coupon RECORD;
+BEGIN
+  SELECT * INTO v_ord FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF v_ord.id IS NULL THEN
+    RETURN jsonb_build_object('status', 'not_found', 'message', 'Order not found');
+  END IF;
+
+  SELECT * INTO v_pay
+  FROM public.payments
+  WHERE order_id = p_order_id AND method = 'razorpay'
+  ORDER BY created_at DESC
+  LIMIT 1
+  FOR UPDATE;
+
+  IF p_require_ownership_check THEN
+    IF NOT (
+      (p_caller_customer_id IS NOT NULL AND v_ord.customer_id = p_caller_customer_id)
+      OR (p_caller_guest_token_hash IS NOT NULL AND v_ord.guest_token_hash = p_caller_guest_token_hash)
+    ) THEN
+      INSERT INTO public.payment_reconciliation_cases (
+        case_type, order_id, payment_id, razorpay_order_id, razorpay_payment_id, details
+      ) VALUES (
+        'ownership_mismatch', p_order_id, v_pay.id, p_razorpay_order_id, p_razorpay_payment_id,
+        jsonb_build_object('order_number', v_ord.order_number)
+      );
+      RETURN jsonb_build_object('status', 'flagged', 'reason', 'ownership_mismatch');
+    END IF;
+  END IF;
+
+  -- Idempotency check if already paid
+  IF v_pay.id IS NOT NULL AND v_pay.status = 'paid' THEN
+    IF v_pay.razorpay_payment_id IS NOT NULL AND v_pay.razorpay_payment_id <> p_razorpay_payment_id THEN
+      INSERT INTO public.payment_reconciliation_cases (
+        case_type, order_id, payment_id, razorpay_order_id, razorpay_payment_id, details
+      ) VALUES (
+        'duplicate_capture', p_order_id, v_pay.id, p_razorpay_order_id, p_razorpay_payment_id,
+        jsonb_build_object('existing_payment_id', v_pay.razorpay_payment_id)
+      );
+      RETURN jsonb_build_object('status', 'flagged', 'reason', 'duplicate_capture', 'order_id', p_order_id);
+    END IF;
+    RETURN jsonb_build_object('status', 'already_paid', 'order_id', p_order_id, 'payment_id', v_pay.id);
+  END IF;
+
+  -- Verify stored razorpay_order matches internal order
+  SELECT * INTO v_rzp
+  FROM public.razorpay_orders
+  WHERE order_id = p_order_id
+    AND razorpay_order_id = p_razorpay_order_id
+  FOR UPDATE;
+
+  IF v_rzp.id IS NULL THEN
+    INSERT INTO public.payment_reconciliation_cases (
+      case_type, order_id, payment_id, razorpay_order_id, razorpay_payment_id, details
+    ) VALUES (
+      'order_mismatch', p_order_id, v_pay.id, p_razorpay_order_id, p_razorpay_payment_id,
+      jsonb_build_object('order_number', v_ord.order_number)
+    );
+    PERFORM set_config('vespera.internal_rpc', 'on', true);
+    UPDATE public.orders SET needs_payment_review = true, review_reason = 'Razorpay order mismatch' WHERE id = p_order_id;
+    RETURN jsonb_build_object('status', 'flagged', 'reason', 'order_mismatch');
+  END IF;
+
+  -- Verify exact paise amount & INR currency
+  v_expected_paise := round(v_ord.total_amount * 100)::BIGINT;
+  IF upper(COALESCE(p_currency, '')) <> 'INR' OR p_amount_paise IS DISTINCT FROM v_expected_paise THEN
+    INSERT INTO public.payment_reconciliation_cases (
+      case_type, order_id, payment_id, razorpay_order_id, razorpay_payment_id, details
+    ) VALUES (
+      CASE WHEN upper(COALESCE(p_currency, '')) <> 'INR' THEN 'currency_mismatch' ELSE 'amount_mismatch' END,
+      p_order_id, v_pay.id, p_razorpay_order_id, p_razorpay_payment_id,
+      jsonb_build_object('expected_paise', v_expected_paise, 'received_paise', p_amount_paise, 'currency', p_currency)
+    );
+    PERFORM set_config('vespera.internal_rpc', 'on', true);
+    UPDATE public.orders SET needs_payment_review = true, review_reason = 'Amount or currency mismatch' WHERE id = p_order_id;
+    RETURN jsonb_build_object('status', 'flagged', 'reason', 'amount_or_currency_mismatch');
+  END IF;
+
+  -- Flag if order already cancelled or reservation expired prior to capture
+  IF v_ord.order_status = 'cancelled' OR (v_ord.reservation_expires_at IS NOT NULL AND v_ord.reservation_expires_at < timezone('utc', now())) THEN
+    INSERT INTO public.payment_reconciliation_cases (
+      case_type, order_id, payment_id, razorpay_order_id, razorpay_payment_id, details
+    ) VALUES (
+      'expired_reservation_capture', p_order_id, v_pay.id, p_razorpay_order_id, p_razorpay_payment_id,
+      jsonb_build_object('order_status', v_ord.order_status, 'expired_at', v_ord.reservation_expires_at)
+    );
+    PERFORM set_config('vespera.internal_rpc', 'on', true);
+    UPDATE public.orders SET needs_payment_review = true, review_reason = 'Late payment captured on expired or cancelled order' WHERE id = p_order_id;
+    RETURN jsonb_build_object('status', 'flagged', 'reason', 'expired_reservation_capture');
+  END IF;
+
+  SELECT * INTO v_cfg FROM public.payment_settings LIMIT 1;
+  v_next_order_status := COALESCE(v_cfg.post_payment_order_status, 'confirmed'::order_status_enum);
+
+  PERFORM set_config('vespera.internal_rpc', 'on', true);
+
+  IF v_pay.id IS NULL THEN
+    INSERT INTO public.payments (
+      order_id, customer_id, method, status, amount_paise, currency,
+      razorpay_payment_id, gateway_method_detail, gateway_fee_paise, gateway_tax_paise, paid_at
+    ) VALUES (
+      p_order_id, v_ord.customer_id, 'razorpay', 'paid', p_amount_paise, 'INR',
+      p_razorpay_payment_id, COALESCE(p_gateway_method, '{}'::jsonb), GREATEST(0, COALESCE(p_fee_paise, 0)), GREATEST(0, COALESCE(p_tax_paise, 0)), timezone('utc', now())
+    )
+    RETURNING * INTO v_pay;
+  ELSE
+    UPDATE public.payments
+    SET status = 'paid',
+        razorpay_payment_id = p_razorpay_payment_id,
+        gateway_method_detail = COALESCE(p_gateway_method, '{}'::jsonb),
+        gateway_fee_paise = GREATEST(0, COALESCE(p_fee_paise, 0)),
+        gateway_tax_paise = GREATEST(0, COALESCE(p_tax_paise, 0)),
+        paid_at = COALESCE(paid_at, timezone('utc', now())),
+        failure_code = NULL,
+        failure_reason = NULL
+    WHERE id = v_pay.id;
+  END IF;
+
+  UPDATE public.razorpay_orders SET status = 'paid' WHERE id = v_rzp.id;
+
+  -- Finalize reserved inventory deduction once
+  IF v_ord.payment_status <> 'paid' THEN
+    FOR v_line IN
+      SELECT variant_id, quantity
+      FROM public.order_items
+      WHERE order_id = p_order_id AND variant_id IS NOT NULL
+    LOOP
+      UPDATE public.inventory
+      SET reserved_stock = GREATEST(0, reserved_stock - v_line.quantity),
+          current_stock = GREATEST(0, current_stock - v_line.quantity)
+      WHERE variant_id = v_line.variant_id;
+
+      INSERT INTO public.inventory_movements (
+        variant_id, movement_type, quantity_delta, previous_stock, resulting_stock,
+        reason, reference_type, reference_id
+      )
+      SELECT
+        inv.variant_id,
+        'sale_deduction',
+        -v_line.quantity,
+        inv.current_stock + v_line.quantity,
+        inv.current_stock,
+        'Online payment confirmed: ' || v_ord.order_number,
+        'order',
+        p_order_id::TEXT
+      FROM public.inventory inv
+      WHERE inv.variant_id = v_line.variant_id;
+    END LOOP;
+
+    IF v_ord.coupon_code_snapshot IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.coupon_redemptions WHERE order_id = p_order_id
+    ) THEN
+      SELECT * INTO v_coupon FROM public.coupons WHERE lower(code) = lower(v_ord.coupon_code_snapshot) FOR UPDATE;
+      IF v_coupon.id IS NOT NULL AND v_ord.discount_amount > 0 THEN
+        INSERT INTO public.coupon_redemptions (coupon_id, order_id, customer_id, discount_applied)
+        VALUES (v_coupon.id, p_order_id, v_ord.customer_id, v_ord.discount_amount);
+        UPDATE public.coupons SET times_used = times_used + 1 WHERE id = v_coupon.id;
+      END IF;
+    END IF;
+  END IF;
+
+  UPDATE public.orders
+  SET payment_status = 'paid',
+      order_status = v_next_order_status,
+      reservation_expires_at = NULL,
+      needs_payment_review = false,
+      review_reason = NULL
+  WHERE id = p_order_id;
+
+  INSERT INTO public.order_payments (
+    order_id, payment_method, provider, provider_payment_id, provider_order_id, amount, currency, status, paid_at
+  ) VALUES (
+    p_order_id, 'razorpay', 'razorpay', p_razorpay_payment_id, p_razorpay_order_id,
+    v_ord.total_amount, 'INR', 'paid', timezone('utc', now())
+  )
+  ON CONFLICT DO NOTHING;
+
+  INSERT INTO public.email_outbox (
+    idempotency_key, email_type, recipient_email, subject, related_order_id, template_data
+  ) VALUES (
+    'order-confirmed-' || p_order_id::TEXT,
+    'order_confirmed',
+    COALESCE(v_ord.customer_email_snapshot, ''),
+    'Vespera Order Confirmed — ' || v_ord.order_number,
+    p_order_id,
+    jsonb_build_object(
+      'order_id', p_order_id,
+      'order_number', v_ord.order_number,
+      'customer_name', v_ord.customer_name_snapshot,
+      'total_amount', v_ord.total_amount,
+      'razorpay_payment_id', p_razorpay_payment_id
+    )
+  )
+  ON CONFLICT (idempotency_key) DO NOTHING;
+
+  RETURN jsonb_build_object(
+    'status', 'confirmed',
+    'order_id', p_order_id,
+    'order_number', v_ord.order_number,
+    'payment_id', v_pay.id
+  );
+END;
+$$;
+
+-- Row-locked refund bookkeeping (guarantees total refunded <= captured paise)
+CREATE OR REPLACE FUNCTION public.record_refund_atomic(
+  p_payment_id UUID,
+  p_amount_paise BIGINT,
+  p_reason TEXT,
+  p_method TEXT DEFAULT 'razorpay',
+  p_idempotency_key TEXT DEFAULT NULL,
+  p_razorpay_refund_id TEXT DEFAULT NULL,
+  p_manual_reference TEXT DEFAULT NULL,
+  p_initiated_by UUID DEFAULT NULL,
+  p_initial_status TEXT DEFAULT 'pending'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_pay RECORD;
+  v_ord RECORD;
+  v_existing RECORD;
+  v_committed_paise BIGINT := 0;
+  v_refund_id UUID;
+  v_key TEXT := COALESCE(NULLIF(trim(p_idempotency_key), ''), gen_random_uuid()::TEXT);
+BEGIN
+  IF p_amount_paise IS NULL OR p_amount_paise <= 0 THEN
+    RAISE EXCEPTION 'Refund amount must be positive';
+  END IF;
+
+  SELECT * INTO v_existing FROM public.refunds WHERE idempotency_key = v_key;
+  IF v_existing.id IS NOT NULL THEN
+    RETURN jsonb_build_object('status', 'idempotent_hit', 'refund_id', v_existing.id, 'refund_status', v_existing.status);
+  END IF;
+
+  SELECT * INTO v_pay FROM public.payments WHERE id = p_payment_id FOR UPDATE;
+  IF v_pay.id IS NULL THEN
+    RAISE EXCEPTION 'Payment not found';
+  END IF;
+  SELECT * INTO v_ord FROM public.orders WHERE id = v_pay.order_id FOR UPDATE;
+
+  SELECT COALESCE(SUM(amount_paise), 0) INTO v_committed_paise
+  FROM public.refunds
+  WHERE payment_id = p_payment_id AND status IN ('pending', 'processed');
+
+  IF (v_committed_paise + p_amount_paise) > v_pay.amount_paise THEN
+    RAISE EXCEPTION 'Refund amount (% paise) exceeds remaining refundable balance (% paise)',
+      p_amount_paise, GREATEST(0, v_pay.amount_paise - v_committed_paise);
+  END IF;
+
+  INSERT INTO public.refunds (
+    payment_id, order_id, razorpay_refund_id, idempotency_key, amount_paise,
+    currency, method, manual_reference, reason, status, initiated_by,
+    processed_at
+  ) VALUES (
+    p_payment_id, v_pay.order_id, p_razorpay_refund_id, v_key, p_amount_paise,
+    'INR', p_method, NULLIF(trim(COALESCE(p_manual_reference, '')), ''), trim(COALESCE(p_reason, 'Customer refund')),
+    p_initial_status, p_initiated_by,
+    CASE WHEN p_initial_status = 'processed' THEN timezone('utc', now()) ELSE NULL END
+  )
+  RETURNING id INTO v_refund_id;
+
+  IF p_initial_status = 'processed' THEN
+    PERFORM set_config('vespera.internal_rpc', 'on', true);
+    UPDATE public.payments
+    SET status = CASE
+      WHEN (v_committed_paise + p_amount_paise) >= amount_paise THEN 'refunded'
+      ELSE 'partially_refunded'
+    END
+    WHERE id = p_payment_id;
+
+    UPDATE public.orders
+    SET refunded_amount = ROUND(((v_committed_paise + p_amount_paise)::NUMERIC / 100.0), 2),
+        payment_status = CASE
+          WHEN (v_committed_paise + p_amount_paise) >= v_pay.amount_paise THEN 'refunded'::payment_status_enum
+          ELSE 'partially_refunded'::payment_status_enum
+        END,
+        refund_status = 'completed'
+    WHERE id = v_pay.order_id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'status', 'created',
+    'refund_id', v_refund_id,
+    'order_id', v_pay.order_id,
+    'remaining_refundable_paise', GREATEST(0, v_pay.amount_paise - v_committed_paise - p_amount_paise)
+  );
+END;
+$$;
+
+-- ============================================================================
+-- SECTION 58: PRIVATE INVOICES STORAGE, STRICT RLS & CUSTOMER SAFE VIEWS
+-- ============================================================================
+-- Private Storage bucket for generated PDF invoices/credit notes (no client policies; served strictly via Edge signed URLs)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('invoices', 'invoices', false)
+ON CONFLICT (id) DO UPDATE SET public = false;
+
+-- Narrow non-sensitive customer view of payment & refund status (security_invoker preserves caller RLS)
+CREATE OR REPLACE VIEW public.customer_payment_status_v
+WITH (security_invoker = true) AS
+SELECT
+  p.id,
+  p.order_id,
+  p.method,
+  p.status,
+  p.amount_paise,
+  p.currency,
+  p.paid_at,
+  p.failure_reason,
+  p.created_at
+FROM public.payments p
+JOIN public.orders o ON o.id = p.order_id
+WHERE o.customer_id = public.current_customer_id();
+
+REVOKE ALL ON public.customer_payment_status_v FROM PUBLIC, anon;
+GRANT SELECT ON public.customer_payment_status_v TO authenticated;
+
+ALTER TABLE public.payment_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.razorpay_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.webhook_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_reconciliation_cases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.invoice_sequences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.credit_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.credit_note_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_outbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.serviceable_pincodes ENABLE ROW LEVEL SECURITY;
+
+-- Tighten client write policies on invoices and invoice_items (issuing via server functions only)
+DROP POLICY IF EXISTS "Master admin manages invoices" ON public.invoices;
+DROP POLICY IF EXISTS "Master admin manages invoice_items" ON public.invoice_items;
+
+DROP POLICY IF EXISTS "Authorized view invoices" ON public.invoices;
+CREATE POLICY "Authorized view invoices" ON public.invoices
+  FOR SELECT TO authenticated
+  USING (public.has_permission('invoices', 'view'));
+
+DROP POLICY IF EXISTS "Authorized view invoice_items" ON public.invoice_items;
+CREATE POLICY "Authorized view invoice_items" ON public.invoice_items
+  FOR SELECT TO authenticated
+  USING (public.has_permission('invoices', 'view'));
+
+DROP POLICY IF EXISTS "Customers view own invoice_items" ON public.invoice_items;
+CREATE POLICY "Customers view own invoice_items" ON public.invoice_items
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.invoices inv
+      JOIN public.orders o ON o.id = inv.order_id
+      WHERE inv.id = invoice_items.invoice_id
+        AND o.customer_id = public.current_customer_id()
+    )
+  );
+
+-- Settings policies (zero customer direct table read; only staff with settings permissions)
+DROP POLICY IF EXISTS "Authorized view payment_settings" ON public.payment_settings;
+CREATE POLICY "Authorized view payment_settings" ON public.payment_settings
+  FOR SELECT TO authenticated
+  USING (public.has_permission('settings_payments', 'manage_settings') OR public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Authorized manage payment_settings" ON public.payment_settings;
+CREATE POLICY "Authorized manage payment_settings" ON public.payment_settings
+  FOR ALL TO authenticated
+  USING (public.has_permission('settings_payments', 'manage_settings'))
+  WITH CHECK (public.has_permission('settings_payments', 'manage_settings'));
+
+DROP POLICY IF EXISTS "Authorized manage email_settings" ON public.email_settings;
+CREATE POLICY "Authorized manage email_settings" ON public.email_settings
+  FOR ALL TO authenticated
+  USING (public.has_permission('settings_email', 'manage_settings'))
+  WITH CHECK (public.has_permission('settings_email', 'manage_settings'));
+
+-- Payments, Razorpay orders, attempts, webhooks, refunds & reconciliation (zero client INSERT/UPDATE/DELETE)
+DROP POLICY IF EXISTS "Authorized view payments" ON public.payments;
+CREATE POLICY "Authorized view payments" ON public.payments
+  FOR SELECT TO authenticated
+  USING (public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Customers view own payments" ON public.payments;
+CREATE POLICY "Customers view own payments" ON public.payments
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.orders o
+      WHERE o.id = payments.order_id
+        AND o.customer_id = public.current_customer_id()
+    )
+  );
+
+DROP POLICY IF EXISTS "Authorized view razorpay_orders" ON public.razorpay_orders;
+CREATE POLICY "Authorized view razorpay_orders" ON public.razorpay_orders
+  FOR SELECT TO authenticated
+  USING (public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Authorized view payment_attempts" ON public.payment_attempts;
+CREATE POLICY "Authorized view payment_attempts" ON public.payment_attempts
+  FOR SELECT TO authenticated
+  USING (public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Authorized view webhook_events" ON public.webhook_events;
+CREATE POLICY "Authorized view webhook_events" ON public.webhook_events
+  FOR SELECT TO authenticated
+  USING (public.has_permission('webhooks', 'view'));
+
+DROP POLICY IF EXISTS "Authorized view refunds" ON public.refunds;
+CREATE POLICY "Authorized view refunds" ON public.refunds
+  FOR SELECT TO authenticated
+  USING (public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Customers view own refunds" ON public.refunds;
+CREATE POLICY "Customers view own refunds" ON public.refunds
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.orders o
+      WHERE o.id = refunds.order_id
+        AND o.customer_id = public.current_customer_id()
+    )
+  );
+
+DROP POLICY IF EXISTS "Authorized view payment_reconciliation_cases" ON public.payment_reconciliation_cases;
+CREATE POLICY "Authorized view payment_reconciliation_cases" ON public.payment_reconciliation_cases
+  FOR SELECT TO authenticated
+  USING (public.has_permission('payments', 'view'));
+
+DROP POLICY IF EXISTS "Authorized resolve payment_reconciliation_cases" ON public.payment_reconciliation_cases;
+CREATE POLICY "Authorized resolve payment_reconciliation_cases" ON public.payment_reconciliation_cases
+  FOR UPDATE TO authenticated
+  USING (public.has_permission('payments', 'edit'))
+  WITH CHECK (public.has_permission('payments', 'edit'));
+
+-- Invoice sequences & Credit notes (immutable; zero client write policies)
+DROP POLICY IF EXISTS "Authorized view invoice_sequences" ON public.invoice_sequences;
+CREATE POLICY "Authorized view invoice_sequences" ON public.invoice_sequences
+  FOR SELECT TO authenticated
+  USING (public.has_permission('invoices', 'view'));
+
+DROP POLICY IF EXISTS "Authorized view credit_notes" ON public.credit_notes;
+CREATE POLICY "Authorized view credit_notes" ON public.credit_notes
+  FOR SELECT TO authenticated
+  USING (public.has_permission('invoices', 'view'));
+
+DROP POLICY IF EXISTS "Customers view own credit_notes" ON public.credit_notes;
+CREATE POLICY "Customers view own credit_notes" ON public.credit_notes
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.orders o
+      WHERE o.id = credit_notes.order_id
+        AND o.customer_id = public.current_customer_id()
+    )
+  );
+
+DROP POLICY IF EXISTS "Authorized view credit_note_items" ON public.credit_note_items;
+CREATE POLICY "Authorized view credit_note_items" ON public.credit_note_items
+  FOR SELECT TO authenticated
+  USING (public.has_permission('invoices', 'view'));
+
+DROP POLICY IF EXISTS "Customers view own credit_note_items" ON public.credit_note_items;
+CREATE POLICY "Customers view own credit_note_items" ON public.credit_note_items
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.credit_notes cn
+      JOIN public.orders o ON o.id = cn.order_id
+      WHERE cn.id = credit_note_items.credit_note_id
+        AND o.customer_id = public.current_customer_id()
+    )
+  );
+
+-- Email outbox & serviceable pincodes
+DROP POLICY IF EXISTS "Authorized view email_outbox" ON public.email_outbox;
+CREATE POLICY "Authorized view email_outbox" ON public.email_outbox
+  FOR SELECT TO authenticated
+  USING (public.has_permission('settings_email', 'manage_settings'));
+
+DROP POLICY IF EXISTS "Authorized view serviceable_pincodes" ON public.serviceable_pincodes;
+CREATE POLICY "Authorized view serviceable_pincodes" ON public.serviceable_pincodes
+  FOR SELECT TO authenticated
+  USING (public.has_permission('shipping_settings', 'view'));
+
+DROP POLICY IF EXISTS "Authorized manage serviceable_pincodes" ON public.serviceable_pincodes;
+CREATE POLICY "Authorized manage serviceable_pincodes" ON public.serviceable_pincodes
+  FOR ALL TO authenticated
+  USING (public.has_permission('settings_shipping', 'manage_settings') OR public.has_permission('shipping_settings', 'manage_settings'))
+  WITH CHECK (public.has_permission('settings_shipping', 'manage_settings') OR public.has_permission('shipping_settings', 'manage_settings'));
+
+-- ============================================================================
+-- SECTION 59: TRANSITIONS, PHASE 5 PERMISSIONS & FUNCTION PRIVILEGE HARDENING
+-- ============================================================================
+INSERT INTO public.order_status_transitions (from_status, to_status, required_resource, required_action)
+VALUES
+  ('pending_payment', 'confirmed', 'orders', 'edit'),
+  ('pending_payment', 'payment_failed', 'orders', 'edit'),
+  ('pending_payment', 'cancelled', 'orders_cancel', 'approve'),
+  ('payment_failed', 'pending_payment', 'orders', 'edit'),
+  ('payment_failed', 'confirmed', 'orders', 'edit'),
+  ('payment_failed', 'cancelled', 'orders_cancel', 'approve'),
+  ('confirmed', 'refunded', 'payments', 'approve'),
+  ('cancelled', 'refunded', 'payments', 'approve'),
+  ('delivered', 'refunded', 'payments', 'approve'),
+  ('returned', 'refunded', 'payments', 'approve')
+ON CONFLICT (from_status, to_status) DO NOTHING;
+
+INSERT INTO public.permissions (resource, action, description)
+VALUES
+  ('payments', 'view', 'View online and COD payment records, attempts, and reconciliation status'),
+  ('payments', 'approve', 'Issue Razorpay or manual refunds'),
+  ('payments', 'edit', 'Re-sync Razorpay payments and resolve flagged reconciliation cases'),
+  ('webhooks', 'view', 'Inspect payment gateway webhook logs'),
+  ('webhooks', 'edit', 'Retry failed webhook event processing'),
+  ('invoices', 'view', 'View and download generated tax invoices and credit notes'),
+  ('invoices', 'create', 'Issue invoices and regenerate failed PDF documents'),
+  ('settings_payments', 'manage_settings', 'Configure non-secret Razorpay gateway mode and rules'),
+  ('settings_tax', 'manage_settings', 'Configure GST slabs, HSN codes, and shipping tax rules'),
+  ('settings_invoice', 'manage_settings', 'Configure invoice series, triggers, and terms'),
+  ('settings_business', 'manage_settings', 'Configure legal business name, GSTIN, PAN, and registered address'),
+  ('settings_email', 'manage_settings', 'Configure transactional email sender settings and retry outbox'),
+  ('settings_shipping', 'manage_settings', 'Manage shipping rules and serviceable pincodes')
+ON CONFLICT (resource, action) DO NOTHING;
+
+-- Master Admin gets all new permissions automatically
+INSERT INTO public.role_permissions (role_id, permission_id)
+SELECT ar.id, pm.id
+FROM public.admin_roles ar
+CROSS JOIN public.permissions pm
+WHERE ar.slug = 'master_admin'
+ON CONFLICT DO NOTHING;
+
+-- Store Manager receives read-only payments & invoices only (no refund, webhook payload, or financial config access)
+INSERT INTO public.role_permissions (role_id, permission_id)
+SELECT ar.id, pm.id
+FROM public.admin_roles ar
+JOIN public.permissions pm ON (
+  (pm.resource = 'payments' AND pm.action = 'view')
+  OR (pm.resource = 'invoices' AND pm.action = 'view')
+)
+WHERE ar.slug = 'store_manager'
+ON CONFLICT DO NOTHING;
+
+-- Strict privilege boundaries on Phase 5 functions
+REVOKE ALL ON FUNCTION public.get_financial_year_code(TIMESTAMPTZ) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.check_pincode_serviceability(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.allocate_invoice_sequence(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.release_expired_payment_reservations(INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.confirm_online_payment_atomic(UUID, TEXT, TEXT, BIGINT, TEXT, JSONB, BIGINT, BIGINT, UUID, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.record_refund_atomic(UUID, BIGINT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.get_financial_year_code(TIMESTAMPTZ) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.check_pincode_serviceability(TEXT) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.allocate_invoice_sequence(TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.release_expired_payment_reservations(INTEGER) TO service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_online_payment_atomic(UUID, TEXT, TEXT, BIGINT, TEXT, JSONB, BIGINT, BIGINT, UUID, TEXT, BOOLEAN) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_refund_atomic(UUID, BIGINT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) TO service_role;

@@ -96,3 +96,4 @@
 | `D-052` | **Sales Register CSV Export (`§9.6`)** | Pending | Excluded unless requested by owner/accountant in P0 review. |
 | `D-053` | **Server PDF Generator & ₹ Glyph Font (`§9.6`)** | Proposed | Deno `pdf-lib` + embedded font with `₹` glyph stored in private `invoices` bucket + printable HTML fallback. |
 | `D-054` | **Production Commercial Hosting Plan (`§13` #14)** | Pending | Owner confirms Supabase Pro & commercial frontend host plan before Live payment activation. |
+| `D-055` | **Phase 5 Permission Catalog Resource Mapping (P2 — 2026-12-07)** | Confirmed | Maps §8 action names onto fixed `permission_action_enum`: `payments:view`, `payments:approve` (refunds), `payments:edit` (resync/reconcile), `webhooks:view`, `webhooks:edit`, `invoices:view`, `invoices:create` (issue/regenerate), and `settings_{payments,tax,invoice,business,email,shipping}:manage_settings`; Master Admin receives all, Store Manager receives ONLY `payments:view` + `invoices:view`. |

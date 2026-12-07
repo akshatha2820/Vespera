@@ -8,8 +8,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 describe('Consolidated database/database_setup.sql Integrity & Security', () => {
   const sql = fs.readFileSync(path.join(ROOT, 'database/database_setup.sql'), 'utf8');
 
-  it('organizes schema into 52 numbered sections without destructive DROP TABLE/SCHEMA', () => {
-    for (let i = 1; i <= 52; i += 1) {
+  it('organizes schema into 59 numbered sections without destructive DROP TABLE/SCHEMA', () => {
+    for (let i = 1; i <= 59; i += 1) {
       expect(sql).toContain(`SECTION ${i}:`);
     }
     const executableSql = sql.replace(/^--.*$/gm, '');
@@ -22,7 +22,7 @@ describe('Consolidated database/database_setup.sql Integrity & Security', () => 
       ...sql.matchAll(/CREATE TABLE IF NOT EXISTS public\.([a-z_]+)\s*\(/gi),
     ].map((m) => m[1]);
 
-    expect(tables.length).toBeGreaterThanOrEqual(45);
+    expect(tables.length).toBeGreaterThanOrEqual(55);
     expect(sql).toContain('ENABLE ROW LEVEL SECURITY');
 
     for (const tbl of tables) {
@@ -60,7 +60,23 @@ describe('Consolidated database/database_setup.sql Integrity & Security', () => 
     expect(sql).toContain("'product-images'");
     expect(sql).toContain("'brand-assets'");
     expect(sql).toContain("'campaign-images'");
+    expect(sql).toContain("'invoices'");
     expect(sql).toContain('ON storage.objects');
+  });
+
+  it('includes Phase 5 payment, invoice immutability, pincode, and strict service_role privilege boundaries', () => {
+    expect(sql).toContain('is_ut_without_legislature');
+    expect(sql).toContain('allocate_invoice_sequence');
+    expect(sql).toContain('confirm_online_payment_atomic');
+    expect(sql).toContain('record_refund_atomic');
+    expect(sql).toContain('release_expired_payment_reservations');
+    expect(sql).toContain('check_pincode_serviceability');
+    expect(sql).toContain('prevent_issued_invoice_item_mutation');
+    expect(sql).toContain('trg_prevent_credit_note_mutation');
+    expect(sql).toContain('WITH (security_invoker = true)');
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.confirm_online_payment_atomic');
+    expect(sql).toContain('TO service_role');
+    expect(sql).not.toMatch(/rzp_live_|webhook_secret\s*=|key_secret\s*=/i);
   });
 
   it('does not seed fake fragrances, fake orders, fake customers, or hard-coded passwords', () => {
