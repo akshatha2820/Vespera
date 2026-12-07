@@ -193,3 +193,13 @@ export function canShowAdminSwitchButton(user, isMasterAdmin) {
     user.email.trim().toLowerCase() === DESIGNATED_ADMIN_EMAIL;
   return uidMatches || emailMatches;
 }
+
+/**
+ * Shows the storefront "Staff Panel" switch button strictly for signed-in
+ * operational staff accounts (never guests, customers, or the Master Admin).
+ */
+export function canShowStaffSwitchButton(user, isStaff, isMasterAdmin) {
+  if (!user || !isStaff) return false;
+  if (isMasterAdmin || canShowAdminSwitchButton(user, isMasterAdmin)) return false;
+  return true;
+}

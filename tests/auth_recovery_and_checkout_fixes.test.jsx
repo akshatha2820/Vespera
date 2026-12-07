@@ -326,7 +326,7 @@ describe('Auth Recovery, Forgot Email Help, Promo Toggle & Checkout Fixes', () =
     });
   });
 
-  it('redirects signed-in staff on /sign-in directly to /staff and shows Staff Portal button in StoreLayout header', async () => {
+  it('redirects signed-in staff on /sign-in directly to /staff and shows Staff Panel button only for staff', async () => {
     mockAuthState = {
       ...mockAuthState,
       user: { id: 'staff-10', email: 'manager@vesperascent.com' },
@@ -344,8 +344,29 @@ describe('Auth Recovery, Forgot Email Help, Promo Toggle & Checkout Fixes', () =
 
     expect(await screen.findByText('STAFF_DASHBOARD_TARGET')).toBeInTheDocument();
 
-    renderStore(<StoreLayout />, '/');
-    const portalLink = await screen.findByRole('link', { name: /Open Staff Portal/i });
-    expect(portalLink).toHaveAttribute('href', '/staff');
+    const { rerender } = renderStore(<StoreLayout />, '/');
+    const panelLink = await screen.findByRole('link', { name: /Switch to Staff Panel/i });
+    expect(panelLink).toHaveAttribute('href', '/staff');
+
+    mockAuthState = {
+      ...mockAuthState,
+      user: { id: 'cust-10', email: 'patron@vesperascent.com' },
+      isStaff: false,
+      isMasterAdmin: false,
+    };
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <ToastProvider>
+          <StoreConfigProvider>
+            <CartProvider>
+              <WishlistProvider>
+                <StoreLayout />
+              </WishlistProvider>
+            </CartProvider>
+          </StoreConfigProvider>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link', { name: /Switch to Staff Panel/i })).not.toBeInTheDocument();
   });
 });

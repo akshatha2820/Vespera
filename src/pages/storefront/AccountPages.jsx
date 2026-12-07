@@ -3,7 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { LogOut, MapPin, Package, ShieldCheck, Star, User } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import { canShowAdminSwitchButton } from '@/lib/rbac';
+import { canShowAdminSwitchButton, canShowStaffSwitchButton } from '@/lib/rbac';
 import { CustomerProfileSchema } from '@/lib/schemas';
 import { updateOwnCustomerProfile } from '@/services/storefrontService';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
@@ -19,7 +19,7 @@ const ACCOUNT_LINKS = [
 export function AccountLayout() {
   const { user, isStaff = false, isMasterAdmin = false, signOut } = useAuth();
   const showAdminSwitch = canShowAdminSwitchButton(user, isMasterAdmin);
-  const showStaffSwitch = Boolean(user && isStaff && !showAdminSwitch);
+  const showStaffSwitch = canShowStaffSwitchButton(user, isStaff, isMasterAdmin);
 
   return (
     <section className="mx-auto max-w-[1280px] px-5 md:px-8 xl:px-16 py-12">
@@ -68,7 +68,7 @@ export function AccountLayout() {
                 className="flex w-full items-center justify-center gap-2 rounded-pill border border-sf-gold-500 bg-forest-800 px-3 py-2.5 text-xs font-medium text-cream-50 hover:bg-forest-600 transition-colors"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-sf-gold-400" aria-hidden="true" />
-                <span>Switch to Staff Portal</span>
+                <span>Switch to Staff Panel</span>
               </NavLink>
             )}
             <button

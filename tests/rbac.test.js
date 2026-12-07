@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   canShowAdminSwitchButton,
+  canShowStaffSwitchButton,
   DESIGNATED_ADMIN_EMAIL,
   DESIGNATED_ADMIN_UID,
   hasRolePermission,
@@ -79,6 +80,14 @@ describe('Admin RBAC Permission Matrix', () => {
       ),
     ).toBe(false);
     expect(canShowAdminSwitchButton(null, true)).toBe(false);
+
+    // Staff Panel button strictly visible only to non-Master-Admin staff accounts
+    expect(canShowStaffSwitchButton({ id: 'staff-1', email: 'manager@vespera.in' }, true, false)).toBe(true);
+    expect(canShowStaffSwitchButton({ id: 'cust-1', email: 'patron@vespera.in' }, false, false)).toBe(false);
+    expect(canShowStaffSwitchButton(null, true, false)).toBe(false);
+    expect(
+      canShowStaffSwitchButton({ id: DESIGNATED_ADMIN_UID, email: DESIGNATED_ADMIN_EMAIL }, true, true),
+    ).toBe(false);
   });
 
   it('maps undeployed Edge Function FunctionsFetchError to actionable Path C / deploy guidance', () => {

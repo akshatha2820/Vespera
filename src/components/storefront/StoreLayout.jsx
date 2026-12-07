@@ -16,7 +16,7 @@ import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { useCart } from '@/hooks/useCart';
 import { useWishlist } from '@/hooks/useWishlist';
 import { getStoragePublicUrl } from '@/lib/supabase';
-import { canShowAdminSwitchButton } from '@/lib/rbac';
+import { canShowAdminSwitchButton, canShowStaffSwitchButton } from '@/lib/rbac';
 import { formatPrice, getPriceRangeSummary } from '@/utils/price';
 import { NewsletterSchema } from '@/lib/schemas';
 import { fetchPublicCatalogue, subscribeNewsletter } from '@/services/storefrontService';
@@ -27,7 +27,7 @@ import { SearchOverlay } from './SearchOverlay';
 export function StoreLayout() {
   const { user, isStaff = false, isMasterAdmin = false } = useAuth();
   const showAdminSwitch = canShowAdminSwitchButton(user, isMasterAdmin);
-  const showStaffSwitch = Boolean(user && isStaff && !showAdminSwitch);
+  const showStaffSwitch = canShowStaffSwitchButton(user, isStaff, isMasterAdmin);
   const { brand, store, shippingRules, categories, scentFamilies } = useStoreConfig();
   const { totalCount, announcement, setDrawerOpen } = useCart();
   const { count: wishlistCount } = useWishlist();
@@ -313,11 +313,11 @@ export function StoreLayout() {
                 {showStaffSwitch && (
                   <Link
                     to="/staff"
-                    aria-label="Open Staff Portal"
+                    aria-label="Switch to Staff Panel"
                     className="inline-flex h-10 items-center gap-1.5 rounded-pill border border-sf-gold-500 bg-forest-800 px-3.5 text-xs font-medium text-cream-50 hover:bg-forest-600 transition-colors whitespace-nowrap"
                   >
                     <ShieldCheck className="h-3.5 w-3.5 text-sf-gold-400" strokeWidth={1.75} />
-                    <span className="hidden lg:inline">Staff Portal</span>
+                    <span className="hidden lg:inline">Staff Panel</span>
                   </Link>
                 )}
                 <Link
@@ -595,7 +595,7 @@ export function StoreLayout() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="block font-serif text-2xl text-forest-800 py-1"
                 >
-                  Open Staff Portal →
+                  Switch to Staff Panel →
                 </Link>
               )}
               {!user && (
