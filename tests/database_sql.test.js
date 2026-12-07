@@ -49,6 +49,8 @@ describe('Consolidated database/database_setup.sql Integrity & Security', () => 
     expect(sql).toContain('#variable_conflict use_column');
     expect(sql).toContain('ON CONFLICT ON CONSTRAINT inventory_pkey DO NOTHING');
     expect(sql).toContain('FOR UPDATE OF inv');
+    expect(sql).toContain('v_coupon_code TEXT := NULL;');
+    expect(sql).toContain("'coupon_code', v_coupon_code,");
     expect(sql).toContain('bootstrap_first_master_admin');
     expect(sql).toContain('SET search_path = public');
   });

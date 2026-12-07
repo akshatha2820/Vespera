@@ -59,6 +59,10 @@ export function CartPage() {
           setQuoteError(
             'Live server shipping & promo calculation requires re-running Sections 39–40 of database_setup.sql in Supabase SQL Editor.',
           );
+        } else if (msg.includes('v_coupon')) {
+          setQuoteError(
+            'Live bag quote requires running the updated Section 39 calculate_storefront_quote SQL in Supabase SQL Editor (fixes empty coupon error).',
+          );
         } else {
           setQuoteError(msg || 'Unable to verify server quote right now.');
         }

@@ -2783,6 +2783,7 @@ DECLARE
   v_store_state TEXT;
   v_same_state BOOLEAN := false;
   v_coupon RECORD;
+  v_coupon_code TEXT := NULL;
   v_coupon_valid BOOLEAN := false;
   v_coupon_message TEXT := NULL;
   v_eligible_subtotal NUMERIC(12,2) := 0;
@@ -2940,6 +2941,7 @@ BEGIN
         END IF;
         v_coupon_discount := LEAST(v_subtotal, GREATEST(0, v_coupon_discount));
         v_coupon_valid := true;
+        v_coupon_code := v_coupon.code;
         v_coupon_message := format('Applied %s', v_coupon.code);
       END IF;
     END IF;
@@ -3039,7 +3041,7 @@ BEGIN
     'subtotal', v_subtotal,
     'mrp_total', v_mrp_total,
     'savings_from_mrp', GREATEST(0, v_mrp_total - v_subtotal),
-    'coupon_code', CASE WHEN v_coupon_valid THEN v_coupon.code ELSE NULL END,
+    'coupon_code', v_coupon_code,
     'coupon_valid', v_coupon_valid,
     'coupon_message', v_coupon_message,
     'discount_amount', v_discount_total,

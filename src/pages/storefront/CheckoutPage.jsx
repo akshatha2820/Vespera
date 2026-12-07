@@ -137,6 +137,10 @@ export function CheckoutPage() {
             setQuoteError(
               'Checkout requires updating Sections 39–40 of database/database_setup.sql in Supabase SQL Editor (fixes Postgres pgcrypto digest lookup).',
             );
+          } else if (msg.includes('v_coupon')) {
+            setQuoteError(
+              'Live server quote requires running the updated Section 39 calculate_storefront_quote SQL in Supabase SQL Editor (fixes empty coupon error).',
+            );
           } else {
             setQuoteError(msg || 'Unable to compute server order quote right now.');
           }
