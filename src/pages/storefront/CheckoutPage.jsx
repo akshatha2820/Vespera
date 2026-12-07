@@ -1,12 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, CreditCard, Lock, MapPin, ShieldCheck, Tag, Truck } from 'lucide-react';
+import {
+  AlertCircle,
+  BookmarkCheck,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  MapPin,
+  Plus,
+  ShieldCheck,
+  Tag,
+  Trash2,
+  Truck,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCart } from '@/hooks/useCart';
 import { useOnlinePaymentFlow } from '@/hooks/useOnlinePaymentFlow';
 import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { useToast } from '@/hooks/useToast';
 import { AddressSchema, EmailSchema, OptionalGstinSchema } from '@/lib/schemas';
+import {
+  loadGuestSavedAddresses,
+  removeGuestSavedAddress,
+  upsertGuestSavedAddress,
+} from '@/lib/guestAddresses';
 import {
   createOnlineOrderReservation,
   getAvailablePaymentMethods,
@@ -17,9 +34,11 @@ import { formatPrice } from '@/utils/price';
 import {
   calculateStorefrontQuote,
   cancelPendingOnlineOrder,
+  ensureCustomerProfile,
   fetchCustomerAddresses,
   fetchCustomerOrderDetail,
   placeCodOrder,
+  saveCustomerAddress,
   trackOrderPublic,
 } from '@/services/storefrontService';
 import { OnlinePaymentStatusPanel } from '@/components/storefront/OnlinePaymentStatusPanel';
@@ -39,7 +58,7 @@ function makeIdempotencyKey() {
 export function CheckoutPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, customerProfile } = useAuth();
+  const { user, customerProfile, refreshCustomerProfile } = useAuth();
   const { items, couponCode, setCouponCode, clearCart } = useCart();
   const { indianStates, store, paymentOptions, brand } = useStoreConfig();
   const { pushToast } = useToast();
@@ -61,6 +80,10 @@ export function CheckoutPage() {
 
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('custom');
+  const [saveAddressForFuture, setSaveAddressForFuture] = useState(true);
+  const [addressLabel, setAddressLabel] = useState('Home');
+  const [saveAsDefaultAddress, setSaveAsDefaultAddress] = useState(false);
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
@@ -205,7 +228,27 @@ export function CheckoutPage() {
   }, [user, customerProfile]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      const guestList = loadGuestSavedAddresses();
+      setSavedAddresses(guestList);
+      if (guestList.length > 0) {
+        const def = guestList.find((a) => a.is_default) || guestList[0];
+        setSelectedAddressId(def.id);
+        setFullName((prev) => prev || def.recipient_name || '');
+        setPhone((prev) => prev || def.phone || '');
+        setAddressLine1(def.address_line1 || '');
+        setAddressLine2(def.address_line2 || '');
+        setCity(def.city || '');
+        setStateName(def.state || 'Maharashtra');
+        setPincode(def.pincode || '');
+        setSaveAddressForFuture(false);
+      } else {
+        setSaveAddressForFuture(true);
+        setSaveAsDefaultAddress(true);
+      }
+      return;
+    }
+
     fetchCustomerAddresses()
       .then((list) => {
         setSavedAddresses(list);
@@ -219,6 +262,10 @@ export function CheckoutPage() {
           setCity(def.city || '');
           setStateName(def.state || 'Maharashtra');
           setPincode(def.pincode || '');
+          setSaveAddressForFuture(false);
+        } else {
+          setSaveAddressForFuture(true);
+          setSaveAsDefaultAddress(true);
         }
       })
       .catch(() => {});
@@ -233,6 +280,125 @@ export function CheckoutPage() {
     setCity(addr.city || '');
     setStateName(addr.state || 'Maharashtra');
     setPincode(addr.pincode || '');
+    setSaveAddressForFuture(false);
+  }
+
+  function markCustomAddress() {
+    if (selectedAddressId !== 'custom') {
+      setSelectedAddressId('custom');
+      setSaveAddressForFuture(true);
+    }
+  }
+
+  function startNewAddressEntry() {
+    setSelectedAddressId('custom');
+    setAddressLine1('');
+    setAddressLine2('');
+    setCity('');
+    setPincode('');
+    setAddressLabel('Home');
+    setSaveAddressForFuture(true);
+    setSaveAsDefaultAddress(savedAddresses.length === 0);
+  }
+
+  async function persistCurrentDeliveryAddress({ silent = false, showSuccessToast = true } = {}) {
+    const parsed = AddressSchema.safeParse({
+      label: addressLabel?.trim() || 'Home',
+      recipient_name: fullName,
+      phone,
+      address_line1: addressLine1,
+      address_line2: addressLine2,
+      city,
+      state: stateName,
+      pincode,
+      is_default: saveAsDefaultAddress || savedAddresses.length === 0,
+    });
+    if (!parsed.success) {
+      if (!silent) {
+        pushToast(parsed.error.issues[0]?.message || 'Complete delivery address fields before saving.', 'error');
+      }
+      return null;
+    }
+
+    const wantsDefault = Boolean(saveAsDefaultAddress || savedAddresses.length === 0);
+
+    if (!user) {
+      const { saved, list } = upsertGuestSavedAddress({
+        ...parsed.data,
+        label: addressLabel?.trim() || 'Home',
+        is_default: wantsDefault,
+      });
+      setSavedAddresses(list);
+      setSelectedAddressId(saved.id);
+      setSaveAddressForFuture(false);
+      if (showSuccessToast) {
+        pushToast('Address saved on this browser for faster checkout.', 'success');
+      }
+      return saved;
+    }
+
+    let customerId = customerProfile?.id || null;
+    if (!customerId) {
+      const synced =
+        (typeof refreshCustomerProfile === 'function' ? await refreshCustomerProfile() : null) ||
+        (await ensureCustomerProfile({
+          full_name: parsed.data.recipient_name,
+          phone: parsed.data.phone,
+        }));
+      customerId = synced?.id || null;
+    }
+
+    if (!customerId) {
+      if (!silent) {
+        pushToast('Unable to save address right now. You can still place your order.', 'error');
+      }
+      return null;
+    }
+
+    const saved = await saveCustomerAddress({
+      customer_id: customerId,
+      ...parsed.data,
+      label: addressLabel?.trim() || 'Home',
+      is_default: wantsDefault,
+    });
+    const nextList = await fetchCustomerAddresses().catch(() => null);
+    if (Array.isArray(nextList)) {
+      setSavedAddresses(nextList);
+    } else if (saved) {
+      setSavedAddresses((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+    }
+    if (saved?.id) {
+      setSelectedAddressId(saved.id);
+    }
+    setSaveAddressForFuture(false);
+    if (showSuccessToast) {
+      pushToast('Address saved to your account.', 'success');
+    }
+    return saved;
+  }
+
+  async function handleSaveAddressNow() {
+    setSavingAddress(true);
+    try {
+      await persistCurrentDeliveryAddress({ silent: false, showSuccessToast: true });
+    } catch (err) {
+      pushToast(err?.message || 'Unable to save address.', 'error');
+    } finally {
+      setSavingAddress(false);
+    }
+  }
+
+  function handleRemoveGuestAddress(addressId) {
+    const next = removeGuestSavedAddress(addressId);
+    setSavedAddresses(next);
+    if (selectedAddressId === addressId) {
+      if (next[0]) {
+        applySavedAddress(next[0]);
+      } else {
+        startNewAddressEntry();
+      }
+    }
+    pushToast('Saved browser address removed.', 'info');
   }
 
   // Refresh server quote on cart/coupon/state/pincode/payment changes
@@ -488,6 +654,12 @@ export function CheckoutPage() {
           // Ignore storage errors
         }
 
+        if (saveAddressForFuture && selectedAddressId === 'custom') {
+          await persistCurrentDeliveryAddress({ silent: true, showSuccessToast: false }).catch(
+            () => {},
+          );
+        }
+
         await paymentFlow.launchCheckout({
           orderId: res.order_id,
           orderNumber: res.order_number,
@@ -543,6 +715,12 @@ export function CheckoutPage() {
         window.sessionStorage.removeItem('vespera_active_online_order');
       } catch {
         // Ignore storage errors
+      }
+
+      if (saveAddressForFuture && selectedAddressId === 'custom') {
+        await persistCurrentDeliveryAddress({ silent: true, showSuccessToast: false }).catch(
+          () => {},
+        );
       }
 
       clearCart();
@@ -650,35 +828,80 @@ export function CheckoutPage() {
 
           {/* 2. Delivery Address */}
           <div className="rounded-md border border-cream-300 bg-cream-50 p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-serif text-2xl font-medium text-sf-ink-900">
-                2. Delivery Address (India)
-              </h2>
-              <MapPin className="h-4 w-4 text-sf-gold-700" aria-hidden="true" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-sf-gold-700" aria-hidden="true" />
+                <h2 className="font-serif text-2xl font-medium text-sf-ink-900">
+                  2. Delivery Address (India)
+                </h2>
+              </div>
+              <div className="flex items-center gap-3">
+                {savedAddresses.length > 0 && selectedAddressId !== 'custom' && (
+                  <button
+                    type="button"
+                    onClick={startNewAddressEntry}
+                    className="inline-flex items-center gap-1 rounded-pill border border-cream-300 bg-white px-3 py-1 text-xs font-medium text-sf-ink-900 hover:border-forest-800 transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Use New Address</span>
+                  </button>
+                )}
+                {user && (
+                  <Link
+                    to="/account/addresses"
+                    className="text-xs font-medium text-forest-800 hover:underline"
+                  >
+                    Manage addresses →
+                  </Link>
+                )}
+              </div>
             </div>
 
             {savedAddresses.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs uppercase tracking-wider text-sf-ink-600">Saved Addresses</p>
+                <p className="text-xs uppercase tracking-wider text-sf-ink-600">
+                  {user ? 'Saved Addresses' : 'Saved Addresses (This Browser)'}
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {savedAddresses.map((addr) => (
-                    <button
+                    <div
                       key={addr.id}
-                      type="button"
-                      onClick={() => applySavedAddress(addr)}
-                      className={`text-left rounded-sm border p-3 text-xs transition-colors ${
+                      className={`relative rounded-sm border text-xs transition-colors ${
                         selectedAddressId === addr.id
                           ? 'border-forest-800 bg-white ring-1 ring-forest-800'
                           : 'border-cream-300 bg-white hover:border-forest-600'
                       }`}
                     >
-                      <p className="font-semibold text-sf-ink-900">
-                        {addr.label || 'Saved'} — {addr.recipient_name}
-                      </p>
-                      <p className="text-sf-ink-600 truncate">
-                        {addr.address_line1}, {addr.city} ({addr.pincode})
-                      </p>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => applySavedAddress(addr)}
+                        className="w-full text-left p-3 pr-9"
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sf-ink-900">
+                            {addr.label || 'Saved'} — {addr.recipient_name}
+                          </span>
+                          {addr.is_default && (
+                            <span className="rounded-pill bg-forest-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cream-50">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sf-ink-600 truncate mt-0.5">
+                          {addr.address_line1}, {addr.city} ({addr.pincode})
+                        </p>
+                      </button>
+                      {!user && (
+                        <button
+                          type="button"
+                          aria-label={`Remove saved ${addr.label || 'Home'} address`}
+                          onClick={() => handleRemoveGuestAddress(addr.id)}
+                          className="absolute top-2.5 right-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-sf-ink-500 hover:bg-cream-200 hover:text-semantic-error transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -694,7 +917,7 @@ export function CheckoutPage() {
                 required
                 value={addressLine1}
                 onChange={(e) => {
-                  setSelectedAddressId('custom');
+                  markCustomAddress();
                   setAddressLine1(e.target.value);
                 }}
                 className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
@@ -709,7 +932,10 @@ export function CheckoutPage() {
                 id="co-line2"
                 type="text"
                 value={addressLine2}
-                onChange={(e) => setAddressLine2(e.target.value)}
+                onChange={(e) => {
+                  markCustomAddress();
+                  setAddressLine2(e.target.value);
+                }}
                 className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
               />
             </div>
@@ -724,7 +950,10 @@ export function CheckoutPage() {
                   type="text"
                   required
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  onChange={(e) => {
+                    markCustomAddress();
+                    setCity(e.target.value);
+                  }}
                   className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
                 />
               </div>
@@ -735,7 +964,10 @@ export function CheckoutPage() {
                 <select
                   id="co-state"
                   value={stateName}
-                  onChange={(e) => setStateName(e.target.value)}
+                  onChange={(e) => {
+                    markCustomAddress();
+                    setStateName(e.target.value);
+                  }}
                   className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
                 >
                   {stateOptions.map((st) => (
@@ -757,11 +989,87 @@ export function CheckoutPage() {
                   required
                   placeholder="400001"
                   value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
+                  onChange={(e) => {
+                    markCustomAddress();
+                    setPincode(e.target.value);
+                  }}
                   className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 tabular-nums focus:border-forest-800 focus:outline-none"
                 />
               </div>
             </div>
+
+            {selectedAddressId === 'custom' && (
+              <div className="rounded-sm border border-cream-300 bg-white p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-sf-ink-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saveAddressForFuture}
+                      onChange={(e) => setSaveAddressForFuture(e.target.checked)}
+                      className="accent-forest-800"
+                    />
+                    <span>
+                      Save this address for future orders{' '}
+                      <span className="font-normal text-sf-ink-600">
+                        ({user ? 'saved to your account' : 'saved on this browser'})
+                      </span>
+                    </span>
+                  </label>
+
+                  <StoreButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={savingAddress}
+                    onClick={() => void handleSaveAddressNow()}
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Save Address</span>
+                  </StoreButton>
+                </div>
+
+                {saveAddressForFuture && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-sf-ink-600">Label:</span>
+                      {['Home', 'Work', 'Studio'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAddressLabel(preset)}
+                          className={`rounded-pill border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                            addressLabel === preset
+                              ? 'border-forest-800 bg-forest-800 text-cream-50'
+                              : 'border-cream-300 bg-cream-50 text-sf-ink-700 hover:border-forest-600'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        aria-label="Custom address label"
+                        maxLength={40}
+                        placeholder="Other label"
+                        value={addressLabel}
+                        onChange={(e) => setAddressLabel(e.target.value)}
+                        className="h-7 w-24 rounded-sm border border-cream-300 bg-cream-50 px-2 text-xs text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                      />
+                    </div>
+
+                    <label className="inline-flex items-center gap-1.5 text-xs text-sf-ink-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveAsDefaultAddress}
+                        onChange={(e) => setSaveAsDefaultAddress(e.target.checked)}
+                        className="accent-forest-800"
+                      />
+                      <span>Set as default</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-cream-300">
               <label className="inline-flex items-center gap-2 text-xs text-sf-ink-900 cursor-pointer">

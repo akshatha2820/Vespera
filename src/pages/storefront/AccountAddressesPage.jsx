@@ -7,6 +7,7 @@ import { AddressSchema } from '@/lib/schemas';
 import { INDIAN_STATES } from '@/utils/indianStates';
 import {
   archiveCustomerAddress,
+  ensureCustomerProfile,
   fetchCustomerAddresses,
   saveCustomerAddress,
 } from '@/services/storefrontService';
@@ -30,7 +31,7 @@ const EMPTY_FORM = {
  * Customer Saved Addresses CRUD page (/account/addresses).
  */
 export function AccountAddressesPage() {
-  const { customerProfile } = useAuth();
+  const { customerProfile, refreshCustomerProfile } = useAuth();
   const { indianStates } = useStoreConfig();
   const { pushToast } = useToast();
 
@@ -93,16 +94,26 @@ export function AccountAddressesPage() {
       pushToast(parsed.error.issues[0]?.message || 'Check your address fields.', 'error');
       return;
     }
-    if (!customerProfile?.id) {
-      pushToast('Customer profile is required before saving an address.', 'error');
-      return;
-    }
-
     setSaving(true);
     try {
+      let customerId = customerProfile?.id || null;
+      if (!customerId) {
+        const synced =
+          (typeof refreshCustomerProfile === 'function' ? await refreshCustomerProfile() : null) ||
+          (await ensureCustomerProfile({
+            full_name: parsed.data.recipient_name,
+            phone: parsed.data.phone,
+          }));
+        customerId = synced?.id || null;
+      }
+      if (!customerId) {
+        pushToast('Customer profile is required before saving an address.', 'error');
+        return;
+      }
+
       await saveCustomerAddress({
         id: form.id,
-        customer_id: customerProfile.id,
+        customer_id: customerId,
         ...parsed.data,
       });
       pushToast(form.id ? 'Address updated.' : 'Address added.', 'success');
