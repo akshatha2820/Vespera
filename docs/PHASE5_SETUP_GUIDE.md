@@ -203,3 +203,63 @@ Running [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_ste
    - Edit each active fragrance product and assign its **GST Tax Category & HSN** (or set a variant-level override if gift boxes/atomizers carry a different HSN/slab).
 3. **Admin → Store & Payment Settings (`/admin/settings`):**
    - Keep **Online Razorpay Checkout** disabled (`false`) until Milestone P4–P5 Edge Functions and test-mode webhooks are deployed and verified.
+
+
+---
+
+## Milestone P4 — Razorpay Backend Edge Functions, Secrets & Webhooks
+
+### 1. Execute SQL Sections `61–62` in Supabase SQL Editor
+After running `phase5_step1_enums.sql` and `phase5_step2_sections_53_60.sql`, run:
+- [phase5_step3_sections_61_62.sql](file:///c:/Vespera/database/phase5_step3_sections_61_62.sql) — installs `place_online_order()` (timed inventory reservations), `payment_edge_rate_limits`, `check_payment_rate_limit()`, §4.4 expired-reservation atomic stock re-check in `confirm_online_payment_atomic()`, and monotonic `fail_or_cancel_online_payment_atomic()`.
+
+### 2. Set Edge Function Secrets (NEVER in `.env`, DB, or Frontend)
+Verify in **Supabase Dashboard → Edge Functions → Secrets** or run via Supabase CLI (`supabase login`, `supabase link --project-ref <your-ref>`):
+```bash
+supabase secrets set APP_URL="https://vespera-nu-nine.vercel.app"
+supabase secrets set APP_ENV="production"
+supabase secrets set ALLOWED_ORIGINS="https://vespera-nu-nine.vercel.app"
+supabase secrets set RAZORPAY_KEY_ID="rzp_test_xxxxxxxxxxxxx"
+supabase secrets set RAZORPAY_KEY_SECRET="xxxxxxxxxxxxxxxxxxxxxxxx"
+supabase secrets set RAZORPAY_WEBHOOK_SECRET="xxxxxxxxxxxxxxxxxxxxxxxx"
+supabase secrets set CRON_SECRET="<random-32-byte-secret>"
+```
+*(Note: Keep `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` on **Test Mode** keys until Milestone P9 Go-Live!)*
+
+### 3. Deploy Edge Functions (`manage-staff` + All 5 Payment Functions)
+Deploy authenticated functions with default JWT verification ENABLED, and apply `--no-verify-jwt` **ONLY** to `razorpay-webhook` (which uses raw-body `X-Razorpay-Signature` HMAC-SHA256 verification instead of a Supabase JWT):
+```bash
+supabase functions deploy manage-staff
+supabase functions deploy create-payment
+supabase functions deploy verify-payment
+supabase functions deploy reconcile-payments
+supabase functions deploy refund-payment
+supabase functions deploy razorpay-webhook --no-verify-jwt
+```
+
+### 4. Configure Razorpay Test Webhook (`§9.8`)
+1. Open **Razorpay Dashboard (Test Mode) → Developers → Webhooks → + Add New Webhook**.
+2. Set **Webhook URL** to:
+   - `<your-VITE_SUPABASE_URL>/functions/v1/razorpay-webhook`
+3. Set **Secret** to the exact `RAZORPAY_WEBHOOK_SECRET` saved in Step 2 above.
+4. Subscribe strictly to the 7 handled events:
+   - `payment.authorized`
+   - `payment.captured`
+   - `payment.failed`
+   - `order.paid`
+   - `refund.created`
+   - `refund.processed`
+   - `refund.failed`
+5. Confirm under **Razorpay Dashboard → Settings → Payment Capture** that automatic capture is selected (`capture_mode = automatic`).
+
+### 5. Optional Scheduled Reconciliation (`cron`) & Log Inspection
+- To run background sweeps every 10–15 minutes, schedule an HTTP POST to `<VITE_SUPABASE_URL>/functions/v1/reconcile-payments` with header `x-cron-secret: <CRON_SECRET>`.
+- Even without scheduled cron, lazy cleanup runs automatically on every `place_online_order` and `create-payment` call.
+- Inspect function logs anytime via:
+  ```bash
+  supabase functions logs create-payment
+  supabase functions logs verify-payment
+  supabase functions logs razorpay-webhook
+  supabase functions logs reconcile-payments
+  supabase functions logs refund-payment
+  ```

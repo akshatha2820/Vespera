@@ -13,7 +13,11 @@ describe('Consolidated database/database_setup.sql & Phase 5 SQL Integrity & Sec
     'utf8',
   );
   const p5Verify = fs.readFileSync(path.join(ROOT, 'database/phase5_verify.sql'), 'utf8');
-  const combinedSql = `${baseSql}\n${p5Enums}\n${p5Setup}`;
+  const p5P4Sql = fs.readFileSync(
+    path.join(ROOT, 'database/phase5_step3_sections_61_62.sql'),
+    'utf8',
+  );
+  const combinedSql = `${baseSql}\n${p5Enums}\n${p5Setup}\n${p5P4Sql}`;
 
   it('keeps database_setup.sql cleanly at 52 sections and Phase 5 in Sections 53–60 without DROP TABLE/SCHEMA', () => {
     for (let i = 1; i <= 52; i += 1) {
