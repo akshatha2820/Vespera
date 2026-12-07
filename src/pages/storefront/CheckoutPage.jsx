@@ -84,6 +84,8 @@ export function CheckoutPage() {
   const [addressLabel, setAddressLabel] = useState('Home');
   const [saveAsDefaultAddress, setSaveAsDefaultAddress] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
+  const [addressSaveError, setAddressSaveError] = useState(null);
+  const [invalidAddressField, setInvalidAddressField] = useState(null);
 
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
@@ -283,14 +285,75 @@ export function CheckoutPage() {
     setSaveAddressForFuture(false);
   }
 
+  function clearAddressValidation() {
+    if (addressSaveError) setAddressSaveError(null);
+    if (invalidAddressField) setInvalidAddressField(null);
+  }
+
   function markCustomAddress() {
+    clearAddressValidation();
     if (selectedAddressId !== 'custom') {
       setSelectedAddressId('custom');
       setSaveAddressForFuture(true);
     }
   }
 
+  function getShippingFormSnapshot() {
+    const readDom = (id, stateVal) => {
+      if (stateVal && String(stateVal).trim()) return stateVal;
+      if (typeof document !== 'undefined') {
+        const el = document.getElementById(id);
+        if (el && typeof el.value === 'string' && el.value.trim()) {
+          return el.value;
+        }
+      }
+      return stateVal;
+    };
+    const nextName = readDom('co-name', fullName);
+    const nextPhone = readDom('co-phone', phone);
+    const nextLine1 = readDom('co-line1', addressLine1);
+    const nextLine2 = readDom('co-line2', addressLine2);
+    const nextCity = readDom('co-city', city);
+    const nextState = readDom('co-state', stateName);
+    const nextPincode = readDom('co-pincode', pincode);
+    if (nextName !== fullName) setFullName(nextName);
+    if (nextPhone !== phone) setPhone(nextPhone);
+    if (nextLine1 !== addressLine1) setAddressLine1(nextLine1);
+    if (nextLine2 !== addressLine2) setAddressLine2(nextLine2);
+    if (nextCity !== city) setCity(nextCity);
+    if (nextState !== stateName) setStateName(nextState);
+    if (nextPincode !== pincode) setPincode(nextPincode);
+    return {
+      recipient_name: nextName,
+      phone: nextPhone,
+      address_line1: nextLine1,
+      address_line2: nextLine2,
+      city: nextCity,
+      state: nextState,
+      pincode: nextPincode,
+    };
+  }
+
+  function focusInvalidAddressField(issuePath) {
+    const fieldMap = {
+      recipient_name: 'co-name',
+      phone: 'co-phone',
+      address_line1: 'co-line1',
+      city: 'co-city',
+      state: 'co-state',
+      pincode: 'co-pincode',
+    };
+    const fieldKey = issuePath?.[0];
+    setInvalidAddressField(fieldKey || null);
+    const targetId = fieldMap[fieldKey];
+    if (targetId && typeof document !== 'undefined') {
+      const el = document.getElementById(targetId);
+      el?.focus?.();
+    }
+  }
+
   function startNewAddressEntry() {
+    clearAddressValidation();
     setSelectedAddressId('custom');
     setAddressLine1('');
     setAddressLine2('');
@@ -302,20 +365,20 @@ export function CheckoutPage() {
   }
 
   async function persistCurrentDeliveryAddress({ silent = false, showSuccessToast = true } = {}) {
+    clearAddressValidation();
+    const snapshot = getShippingFormSnapshot();
     const parsed = AddressSchema.safeParse({
       label: addressLabel?.trim() || 'Home',
-      recipient_name: fullName,
-      phone,
-      address_line1: addressLine1,
-      address_line2: addressLine2,
-      city,
-      state: stateName,
-      pincode,
+      ...snapshot,
       is_default: saveAsDefaultAddress || savedAddresses.length === 0,
     });
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      const msg = firstIssue?.message || 'Complete delivery address fields before saving.';
       if (!silent) {
-        pushToast(parsed.error.issues[0]?.message || 'Complete delivery address fields before saving.', 'error');
+        setAddressSaveError(msg);
+        focusInvalidAddressField(firstIssue?.path);
+        pushToast(msg, 'error');
       }
       return null;
     }
@@ -562,17 +625,15 @@ export function CheckoutPage() {
       return;
     }
 
-    const parsedShipping = AddressSchema.safeParse({
-      recipient_name: fullName,
-      phone,
-      address_line1: addressLine1,
-      address_line2: addressLine2,
-      city,
-      state: stateName,
-      pincode,
-    });
+    clearAddressValidation();
+    const shippingSnapshot = getShippingFormSnapshot();
+    const parsedShipping = AddressSchema.safeParse(shippingSnapshot);
     if (!parsedShipping.success) {
-      failCheckout(parsedShipping.error.issues[0]?.message || 'Check delivery address fields.');
+      const firstIssue = parsedShipping.error.issues[0];
+      const msg = firstIssue?.message || 'Check delivery address fields.';
+      setAddressSaveError(msg);
+      focusInvalidAddressField(firstIssue?.path);
+      failCheckout(msg);
       return;
     }
 
@@ -803,10 +864,19 @@ export function CheckoutPage() {
                 <input
                   id="co-name"
                   type="text"
+                  autoComplete="name"
+                  placeholder="Aarav Mehta"
                   required
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  onChange={(e) => {
+                    clearAddressValidation();
+                    setFullName(e.target.value);
+                  }}
+                  className={`h-11 w-full rounded-sm border bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none ${
+                    invalidAddressField === 'recipient_name'
+                      ? 'border-semantic-error'
+                      : 'border-cream-300'
+                  }`}
                 />
               </div>
               <div className="space-y-1">
@@ -816,11 +886,17 @@ export function CheckoutPage() {
                 <input
                   id="co-phone"
                   type="tel"
+                  autoComplete="tel"
                   required
                   placeholder="+91 9876543210"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  onChange={(e) => {
+                    clearAddressValidation();
+                    setPhone(e.target.value);
+                  }}
+                  className={`h-11 w-full rounded-sm border bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none ${
+                    invalidAddressField === 'phone' ? 'border-semantic-error' : 'border-cream-300'
+                  }`}
                 />
               </div>
             </div>
@@ -896,7 +972,7 @@ export function CheckoutPage() {
                           type="button"
                           aria-label={`Remove saved ${addr.label || 'Home'} address`}
                           onClick={() => handleRemoveGuestAddress(addr.id)}
-                          className="absolute top-2.5 right-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-sf-ink-500 hover:bg-cream-200 hover:text-semantic-error transition-colors"
+                          className="absolute top-2.5 right-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-sf-ink-600 hover:bg-cream-200 hover:text-semantic-error transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -914,13 +990,19 @@ export function CheckoutPage() {
               <input
                 id="co-line1"
                 type="text"
+                autoComplete="street-address"
+                placeholder="Flat 402, Sea Breeze Apartments, 14 Marine Drive"
                 required
                 value={addressLine1}
                 onChange={(e) => {
                   markCustomAddress();
                   setAddressLine1(e.target.value);
                 }}
-                className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                className={`h-11 w-full rounded-sm border bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none ${
+                  invalidAddressField === 'address_line1'
+                    ? 'border-semantic-error'
+                    : 'border-cream-300'
+                }`}
               />
             </div>
 
@@ -931,6 +1013,8 @@ export function CheckoutPage() {
               <input
                 id="co-line2"
                 type="text"
+                autoComplete="address-line2"
+                placeholder="Near Nariman Point Promenade"
                 value={addressLine2}
                 onChange={(e) => {
                   markCustomAddress();
@@ -948,13 +1032,17 @@ export function CheckoutPage() {
                 <input
                   id="co-city"
                   type="text"
+                  autoComplete="address-level2"
+                  placeholder="Mumbai"
                   required
                   value={city}
                   onChange={(e) => {
                     markCustomAddress();
                     setCity(e.target.value);
                   }}
-                  className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  className={`h-11 w-full rounded-sm border bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none ${
+                    invalidAddressField === 'city' ? 'border-semantic-error' : 'border-cream-300'
+                  }`}
                 />
               </div>
               <div className="space-y-1">
@@ -963,6 +1051,7 @@ export function CheckoutPage() {
                 </label>
                 <select
                   id="co-state"
+                  autoComplete="address-level1"
                   value={stateName}
                   onChange={(e) => {
                     markCustomAddress();
@@ -984,6 +1073,7 @@ export function CheckoutPage() {
                 <input
                   id="co-pincode"
                   type="text"
+                  autoComplete="postal-code"
                   inputMode="numeric"
                   maxLength={6}
                   required
@@ -993,13 +1083,24 @@ export function CheckoutPage() {
                     markCustomAddress();
                     setPincode(e.target.value);
                   }}
-                  className="h-11 w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 tabular-nums focus:border-forest-800 focus:outline-none"
+                  className={`h-11 w-full rounded-sm border bg-white px-3 text-sm text-sf-ink-900 tabular-nums focus:border-forest-800 focus:outline-none ${
+                    invalidAddressField === 'pincode' ? 'border-semantic-error' : 'border-cream-300'
+                  }`}
                 />
               </div>
             </div>
 
             {selectedAddressId === 'custom' && (
               <div className="rounded-sm border border-cream-300 bg-white p-4 space-y-3">
+                {addressSaveError && (
+                  <p
+                    role="alert"
+                    className="flex items-center gap-1.5 text-xs font-medium text-semantic-error"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{addressSaveError}</span>
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-sf-ink-900 cursor-pointer">
                     <input
@@ -1040,7 +1141,7 @@ export function CheckoutPage() {
                           className={`rounded-pill border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                             addressLabel === preset
                               ? 'border-forest-800 bg-forest-800 text-cream-50'
-                              : 'border-cream-300 bg-cream-50 text-sf-ink-700 hover:border-forest-600'
+                              : 'border-cream-300 bg-cream-50 text-sf-ink-600 hover:border-forest-600'
                           }`}
                         >
                           {preset}
@@ -1057,7 +1158,7 @@ export function CheckoutPage() {
                       />
                     </div>
 
-                    <label className="inline-flex items-center gap-1.5 text-xs text-sf-ink-700 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-sf-ink-600 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={saveAsDefaultAddress}

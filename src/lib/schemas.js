@@ -47,7 +47,12 @@ export const AddressSchema = z.object({
   label: z.string().trim().max(40).optional(),
   recipient_name: z.string().trim().min(2, 'Recipient name is required.').max(120),
   phone: IndianPhoneSchema,
-  address_line1: z.string().trim().min(5, 'House / street address is required.').max(200),
+  address_line1: z
+    .string()
+    .trim()
+    .min(1, 'House / street address is required.')
+    .min(3, 'House / street address must be at least 3 characters.')
+    .max(200),
   address_line2: z.string().trim().max(200).optional(),
   landmark: z.string().trim().max(120).optional(),
   city: z.string().trim().min(2, 'City is required.').max(80),

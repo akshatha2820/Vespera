@@ -190,6 +190,36 @@ describe('Save Address on Checkout (Guest & Signed-in)', () => {
     });
   });
 
+  it('focuses House / street field with inline alert when empty, and accepts 3+ char house numbers', async () => {
+    renderCheckout();
+    expect(await screen.findByText(/2\. Delivery Address/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Recipient Full Name/i), {
+      target: { value: 'Rhea Kapoor' },
+    });
+    fireEvent.change(screen.getByLabelText(/Mobile Number/i), {
+      target: { value: '9820123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Address/i }));
+
+    const errorEls = await screen.findAllByText(/House \/ street address is required\./i);
+    expect(errorEls.length).toBeGreaterThanOrEqual(1);
+    expect(document.activeElement).toBe(screen.getByLabelText(/House \/ Flat/i));
+
+    fireEvent.change(screen.getByLabelText(/House \/ Flat/i), {
+      target: { value: '12A' },
+    });
+    fireEvent.change(screen.getByLabelText(/^City/i), {
+      target: { value: 'Mumbai' },
+    });
+    fireEvent.change(screen.getByLabelText(/6-Digit PIN Code/i), {
+      target: { value: '400050' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Address/i }));
+
+    expect(await screen.findByText(/Home — Rhea Kapoor/i)).toBeInTheDocument();
+  });
+
   it('saves signed-in customer address to Supabase with ensureCustomerProfile fallback', async () => {
     mocks.user = { id: 'auth-u1', email: 'patron@vespera.in' };
     mocks.customerProfile = null;
