@@ -27,6 +27,15 @@ export const ALL_RESOURCES = [
   'website_settings',
   'notifications',
   'activity_logs',
+  'payments',
+  'webhooks',
+  'invoices',
+  'settings_payments',
+  'settings_tax',
+  'settings_invoice',
+  'settings_business',
+  'settings_email',
+  'settings_shipping',
 ];
 
 export const ALL_ACTIONS = [
@@ -55,6 +64,8 @@ export const ROLE_PERMISSION_MATRIX = {
     shipping_settings: ['view'],
     website_settings: ['view'],
     notifications: ['view', 'edit'],
+    payments: ['view'],
+    invoices: ['view'],
   },
   fulfilment_staff: {
     dashboard: ['view'],

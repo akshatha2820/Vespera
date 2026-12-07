@@ -1,12 +1,12 @@
 # FILE_MAP.md
 
-- `database/database_setup.sql` — Consolidated 59-section Supabase schema, RLS, Storage, functions (`Sections 1–30` P1, `31–41` P2, `42–52` P3 & Staff Lifecycle, `53–59` Phase 5 P2)
+- `database/database_setup.sql` — Consolidated 60-section Supabase schema, RLS, Storage, functions (`Sections 1–30` P1, `31–41` P2, `42–52` P3 & Staff Lifecycle, `53–60` Phase 5 P2–P3)
 - `docs/SUPABASE_MANUAL_SETUP.md`, `docs/PHASE2_AUDIT.md`, `docs/PHASE2_SETUP_GUIDE.md`, `docs/PHASE2_DB_VERIFICATION.md`, `docs/PHASE3_AUDIT.md`, `docs/PHASE3_SETUP_GUIDE.md`, `docs/PHASE3_PERMISSION_TESTS.md`, `docs/STAFF_CREATION_DIAGNOSIS.md`, `docs/STAFF_CREATION_SETUP_GUIDE.md`, `docs/PHASE5_AUDIT.md`, `docs/PHASE5_SETUP_GUIDE.md`
 - `public/`: `robots.txt`, `sitemap.xml`, `assets/`
 - `package.json`, `vite.config.js`, `vercel.json`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
 - `src/App.jsx`, `src/AdminRoutes.jsx`, `src/main.jsx`, `src/index.css`, `src/styles/tokens.css`, `src/styles/tokens.js`
 - `src/lib/`: `appUrl.js`, `supabase.js`, `rbac.js`, `queryCache.js`, `schemas.js`, `paymentAdapter.js`
-- `src/utils/`: `format.js`, `price.js`, `validation.js`, `indianStates.js`, `search.js`
+- `src/utils/`: `format.js`, `price.js`, `gst.js`, `validation.js`, `indianStates.js`, `search.js`
 - `src/context/`: `AuthContext.jsx`, `StoreConfigContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `ToastContext.jsx`
 - `src/hooks/`: `useAuth.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`
 - `src/components/auth/`: `ProtectedRoute.jsx`, `CustomerProtectedRoute.jsx`
@@ -20,4 +20,4 @@
 - `src/components/admin/`: `StaffLifecycleModals.jsx`
 - `src/pages/staff/`: `StaffPortalPages.jsx`, `StaffDashboardPage.jsx`, `StaffProfilePage.jsx`, `StaffNotificationsPage.jsx`, `StaffOrdersPage.jsx`, `StaffInventoryPage.jsx`, `StaffProductsPage.jsx`, `StaffCustomersPage.jsx`, `StaffSupportTicketsPage.jsx`, `StaffTasksPage.jsx`, `StaffActivityPage.jsx`, `StaffReportsPage.jsx`
 - `supabase/functions/manage-staff/`: `index.ts`
-- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`
+- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `phase5_p3_gst_engine.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`

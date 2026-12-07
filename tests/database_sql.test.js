@@ -8,8 +8,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 describe('Consolidated database/database_setup.sql Integrity & Security', () => {
   const sql = fs.readFileSync(path.join(ROOT, 'database/database_setup.sql'), 'utf8');
 
-  it('organizes schema into 59 numbered sections without destructive DROP TABLE/SCHEMA', () => {
-    for (let i = 1; i <= 59; i += 1) {
+  it('organizes schema into 60 numbered sections without destructive DROP TABLE/SCHEMA', () => {
+    for (let i = 1; i <= 60; i += 1) {
       expect(sql).toContain(`SECTION ${i}:`);
     }
     const executableSql = sql.replace(/^--.*$/gm, '');
@@ -64,8 +64,12 @@ describe('Consolidated database/database_setup.sql Integrity & Security', () => 
     expect(sql).toContain('ON storage.objects');
   });
 
-  it('includes Phase 5 payment, invoice immutability, pincode, and strict service_role privilege boundaries', () => {
+  it('includes Phase 5 payment, GST engine, invoice immutability, pincode, and strict service_role privilege boundaries', () => {
     expect(sql).toContain('is_ut_without_legislature');
+    expect(sql).toContain('shipping_tax_inclusive');
+    expect(sql).toContain('intra_ut');
+    expect(sql).toContain('hsn_snapshot');
+    expect(sql).toContain('tax_summary_snapshot');
     expect(sql).toContain('allocate_invoice_sequence');
     expect(sql).toContain('confirm_online_payment_atomic');
     expect(sql).toContain('record_refund_atomic');

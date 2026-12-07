@@ -1,7 +1,7 @@
 # DATABASE_SCHEMA.md
 
-> Consolidated authoritative schema: [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (Sections 1–30 Phase 1; Sections 31–41 Phase 2; Sections 42–50 Phase 3 M1; Sections 51–52 Staff Creation S1/S2; **Sections 53–59 Phase 5 P2 Payments, Invoices, Email Outbox & Pincodes authored**).
-> **Execution Status:** Sections `1–52` executed by owner (`2026-12-05`); **Sections `53–59` pending owner manual execution** in Supabase SQL Editor per [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md) (Part A enums first, then Part B). Edge Function `manage-staff` CLI deployment pending owner command.
+> Consolidated authoritative schema: [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) (Sections 1–30 Phase 1; Sections 31–41 Phase 2; Sections 42–50 Phase 3 M1; Sections 51–52 Staff Creation S1/S2; **Sections 53–60 Phase 5 P2–P3 Payments, GST Engine, Invoices, Email Outbox & Pincodes authored**).
+> **Execution Status:** Sections `1–52` executed by owner (`2026-12-05`); **Sections `53–60` pending owner manual execution** in Supabase SQL Editor per [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md) (Part A enums first, then Part B Sections 53–59, then Section 60 GST engine). Edge Function `manage-staff` CLI deployment pending owner command.
 
 ## Domains & Tables (73 Tables Total after Sections 53–59)
 1. **Identity & Permissions (7):** `profiles` (+ `requires_password_reset`, `last_seen_at`, `created_by`, `avatar_storage_path`, `notification_preferences`, `credential_marker`), `admin_roles` (+ `support_agent`), `user_roles`, `permissions` (+ Phase 3 & Phase 5 resources), `role_permissions`, `user_permission_overrides` (+ `expires_at`, `reason`), `staff_edge_rate_limits` (S2)

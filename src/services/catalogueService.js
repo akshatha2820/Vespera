@@ -141,6 +141,10 @@ export async function listProducts() {
         sort_order,
         scent_note:scent_notes(id, name, slug, note_group)
       ),
+      tax_assignment:product_tax_assignments(
+        tax_category_id,
+        tax_category:tax_categories(id, name, hsn_code)
+      ),
       images:product_images(*)
     `,
     )
@@ -168,6 +172,34 @@ export async function saveProduct(payload) {
   const { data, error } = await client.from('products').insert(payload).select().single();
   if (error) throw error;
   await logAdminAction('product_created', 'product', data.id, { name: data.name });
+  return data;
+}
+
+export async function saveProductTaxAssignment({ productId, taxCategoryId }) {
+  const client = requireSupabase();
+  if (!taxCategoryId) {
+    const { error } = await client
+      .from('product_tax_assignments')
+      .delete()
+      .eq('product_id', productId);
+    if (error) throw error;
+    await logAdminAction('product_tax_unassigned', 'product', productId, {});
+    return null;
+  }
+  const { data, error } = await client
+    .from('product_tax_assignments')
+    .upsert(
+      { product_id: productId, tax_category_id: taxCategoryId },
+      { onConflict: 'product_id' },
+    )
+    .select('*, tax_category:tax_categories(id, name, hsn_code)')
+    .single();
+  if (error) throw error;
+  await logAdminAction('product_tax_assigned', 'product', productId, {
+    taxCategoryId,
+    taxCategoryName: data?.tax_category?.name,
+    hsnCode: data?.tax_category?.hsn_code,
+  });
   return data;
 }
 

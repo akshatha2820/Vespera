@@ -415,9 +415,11 @@ export function CartPage() {
               <div className="flex justify-between text-xs text-sf-ink-600">
                 <dt>GST</dt>
                 <dd>
-                  {quote?.tax_configured === false
-                    ? 'Pending tax schedule configuration'
-                    : 'Calculated by delivery state'}
+                  {quote?.tax_configured
+                    ? quote?.gst_registration_mode && quote.gst_registration_mode !== 'regular'
+                      ? 'No GST charged (Bill of Supply)'
+                      : 'Included / calculated by delivery state'
+                    : 'Pending tax schedule configuration'}
                 </dd>
               </div>
               <div className="flex justify-between border-t border-cream-300 pt-3 text-base font-semibold text-sf-ink-900">

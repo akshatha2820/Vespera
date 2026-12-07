@@ -95,15 +95,35 @@ export async function uploadBrandAsset(file, kind = 'logo') {
   return { path, publicUrl: getStoragePublicUrl('brand-assets', path) };
 }
 
+function isMissingPhase5TableError(error) {
+  const code = String(error?.code || '');
+  const msg = String(error?.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('schema cache');
+}
+
 export async function getStoreAndInvoiceSettings() {
   const client = requireSupabase();
-  const [storeRes, invoiceRes] = await Promise.all([
+  const [storeRes, invoiceRes, paymentRes, emailRes] = await Promise.all([
     client.from('store_settings').select('*').limit(1).maybeSingle(),
     client.from('invoice_settings').select('*').limit(1).maybeSingle(),
+    client.from('payment_settings').select('*').limit(1).maybeSingle(),
+    client.from('email_settings').select('*').limit(1).maybeSingle(),
   ]);
   if (storeRes.error) throw storeRes.error;
   if (invoiceRes.error) throw invoiceRes.error;
-  return { storeSettings: storeRes.data, invoiceSettings: invoiceRes.data };
+
+  const missingPayment = paymentRes.error && isMissingPhase5TableError(paymentRes.error);
+  const missingEmail = emailRes.error && isMissingPhase5TableError(emailRes.error);
+  if (paymentRes.error && !missingPayment) throw paymentRes.error;
+  if (emailRes.error && !missingEmail) throw emailRes.error;
+
+  return {
+    storeSettings: storeRes.data,
+    invoiceSettings: invoiceRes.data,
+    paymentSettings: missingPayment ? null : paymentRes.data,
+    emailSettings: missingEmail ? null : emailRes.data,
+    phase5SettingsReady: !missingPayment && !missingEmail,
+  };
 }
 
 export async function saveStoreSettings(payload) {
@@ -124,6 +144,52 @@ export async function saveInvoiceSettings(payload) {
   if (error) throw error;
   await logAdminAction('invoice_settings_updated', 'invoice_settings', data.id, {
     is_gst_confirmed: data.is_gst_confirmed,
+    gst_registration_mode: data.gst_registration_mode,
+  });
+  return data;
+}
+
+export async function savePaymentSettings(payload) {
+  const client = requireSupabase();
+  // Strip any accidental secret fields so client code can NEVER persist key secrets or webhook secrets
+  const clean = {
+    gateway_mode: payload.gateway_mode === 'live' ? 'live' : 'test',
+    razorpay_key_id: payload.razorpay_key_id?.trim() || null,
+    online_payments_enabled: Boolean(payload.online_payments_enabled),
+    enabled_methods: payload.enabled_methods || { upi: true, card: true, netbanking: true, wallet: true },
+    capture_mode: payload.capture_mode === 'manual' ? 'manual' : 'automatic',
+    reservation_window_minutes: Math.min(120, Math.max(5, Number(payload.reservation_window_minutes || 30))),
+    late_payment_policy: payload.late_payment_policy === 'auto_refund' ? 'auto_refund' : 'manual_review',
+    post_payment_order_status: payload.post_payment_order_status || 'confirmed',
+  };
+  const { data, error } = payload.id
+    ? await client.from('payment_settings').update(clean).eq('id', payload.id).select().single()
+    : await client.from('payment_settings').insert(clean).select().single();
+  if (error) throw error;
+  await logAdminAction('payment_settings_updated', 'payment_settings', data.id, {
+    gateway_mode: data.gateway_mode,
+    online_payments_enabled: data.online_payments_enabled,
+    capture_mode: data.capture_mode,
+  });
+  return data;
+}
+
+export async function saveEmailSettings(payload) {
+  const client = requireSupabase();
+  const clean = {
+    provider: ['mock', 'resend', 'smtp'].includes(payload.provider) ? payload.provider : 'mock',
+    from_name: payload.from_name?.trim() || 'Vespera',
+    from_address: payload.from_address?.trim() || null,
+    reply_to_address: payload.reply_to_address?.trim() || null,
+    enabled_events: payload.enabled_events || {},
+  };
+  const { data, error } = payload.id
+    ? await client.from('email_settings').update(clean).eq('id', payload.id).select().single()
+    : await client.from('email_settings').insert(clean).select().single();
+  if (error) throw error;
+  await logAdminAction('email_settings_updated', 'email_settings', data.id, {
+    provider: data.provider,
+    from_address: data.from_address,
   });
   return data;
 }

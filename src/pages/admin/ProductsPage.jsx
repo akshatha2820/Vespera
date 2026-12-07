@@ -12,11 +12,14 @@ import {
   listScentNotes,
   removeProductScentNote,
   saveProduct,
+  saveProductTaxAssignment,
   saveVariant,
   setMainProductImage,
   uploadProductImage,
 } from '@/services/catalogueService';
+import { listTaxCategories } from '@/services/operationsService';
 import { getStoragePublicUrl } from '@/lib/supabase';
+import { validateHsnCode } from '@/utils/gst';
 import { formatINR, slugify } from '@/utils/format';
 import { validateImageFile, validatePricePair, validateRequired } from '@/utils/validation';
 import {
@@ -60,6 +63,7 @@ const INITIAL_PRODUCT = {
   is_featured: false,
   seo_title: '',
   seo_description: '',
+  tax_category_id: '',
 };
 
 const INITIAL_VARIANT = {
@@ -74,6 +78,8 @@ const INITIAL_VARIANT = {
   selling_price: '',
   weight_grams: '',
   dimensions_cm: '',
+  tax_category_id: '',
+  hsn_code_override: '',
   is_active: true,
 };
 
@@ -90,6 +96,7 @@ export function ProductsPage() {
   const [categories, setCategories] = useState([]);
   const [families, setFamilies] = useState([]);
   const [allNotes, setAllNotes] = useState([]);
+  const [taxCategories, setTaxCategories] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -131,16 +138,18 @@ export function ProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [prods, cats, fams, notes] = await Promise.all([
+      const [prods, cats, fams, notes, taxes] = await Promise.all([
         listProducts(),
         listCategories(),
         listScentFamilies(),
         listScentNotes(),
+        listTaxCategories().catch(() => []),
       ]);
       setProducts(prods);
       setCategories(cats);
       setFamilies(fams);
       setAllNotes(notes);
+      setTaxCategories(taxes);
     } catch (err) {
       setError(err.message || 'Failed to load products.');
     } finally {
@@ -180,6 +189,10 @@ export function ProductsPage() {
       is_featured: Boolean(product.is_featured),
       seo_title: product.seo_title ?? '',
       seo_description: product.seo_description ?? '',
+      tax_category_id:
+        (Array.isArray(product.tax_assignment)
+          ? product.tax_assignment[0]?.tax_category_id
+          : product.tax_assignment?.tax_category_id) ?? '',
     });
     setProductErrors({});
     setProductImageFile(null);
@@ -215,8 +228,9 @@ export function ProductsPage() {
 
     setSavingProduct(true);
     try {
+      const { tax_category_id: selectedTaxCategoryId, ...restForm } = productForm;
       const payload = {
-        ...productForm,
+        ...restForm,
         slug: productForm.slug.trim() || slugify(productForm.name),
         reference_sku: productForm.reference_sku.trim() || null,
         category_id: productForm.category_id || null,
@@ -224,6 +238,12 @@ export function ProductsPage() {
       };
       if (!payload.id) delete payload.id;
       const saved = await saveProduct(payload);
+      if (saved?.id) {
+        await saveProductTaxAssignment({
+          productId: saved.id,
+          taxCategoryId: selectedTaxCategoryId || null,
+        });
+      }
       if (productImageFile && saved?.id) {
         await uploadProductImage({
           productId: saved.id,
@@ -273,7 +293,8 @@ export function ProductsPage() {
     const skuErr = validateRequired(variantForm.sku, 'SKU');
     const nameErr = validateRequired(variantForm.variant_name, 'Variant name');
     const priceErr = validatePricePair(variantForm.mrp, variantForm.selling_price);
-    const firstErr = skuErr || nameErr || priceErr;
+    const hsnErr = validateHsnCode(variantForm.hsn_code_override);
+    const firstErr = skuErr || nameErr || priceErr || hsnErr;
     if (firstErr) {
       setVariantError(firstErr);
       return;
@@ -300,6 +321,10 @@ export function ProductsPage() {
         dimensions_cm: variantForm.dimensions_cm.trim() || null,
         is_active: Boolean(variantForm.is_active),
       };
+      if (variantForm.tax_category_id) payload.tax_category_id = variantForm.tax_category_id;
+      if (variantForm.hsn_code_override?.trim()) {
+        payload.hsn_code_override = variantForm.hsn_code_override.trim();
+      }
       if (variantForm.id) {
         payload.id = variantForm.id;
       } else {
@@ -455,6 +480,22 @@ export function ProductsPage() {
               render: (row) => <span>{row.variants?.length ?? 0}</span>,
             },
             {
+              key: 'gst',
+              header: 'GST / HSN',
+              render: (row) => {
+                const ta = Array.isArray(row.tax_assignment)
+                  ? row.tax_assignment[0]
+                  : row.tax_assignment;
+                const tc = ta?.tax_category;
+                if (!tc) return <Badge tone="warning">Unassigned</Badge>;
+                return (
+                  <span className="text-xs text-ink">
+                    {tc.name} {tc.hsn_code ? `(${tc.hsn_code})` : ''}
+                  </span>
+                );
+              },
+            },
+            {
               key: 'status',
               header: 'Status',
               render: (row) => <Badge tone={statusTone(row.status)}>{row.status}</Badge>,
@@ -601,6 +642,20 @@ export function ProductsPage() {
                 setProductForm((prev) => ({ ...prev, concentration: e.target.value }))
               }
             />
+            <Select
+              label="GST Tax Category & HSN"
+              value={productForm.tax_category_id}
+              onChange={(e) =>
+                setProductForm((prev) => ({ ...prev, tax_category_id: e.target.value }))
+              }
+            >
+              <option value="">Unassigned (blocks tax invoice until mapped)</option>
+              {taxCategories.map((tc) => (
+                <option key={tc.id} value={tc.id}>
+                  {tc.name} {tc.hsn_code ? `· HSN ${tc.hsn_code}` : ''}
+                </option>
+              ))}
+            </Select>
           </div>
           <Input
             label="Short Description"
@@ -747,6 +802,8 @@ export function ProductsPage() {
                                     selling_price: v.selling_price ?? '',
                                     weight_grams: v.weight_grams ?? '',
                                     dimensions_cm: v.dimensions_cm ?? '',
+                                    tax_category_id: v.tax_category_id ?? '',
+                                    hsn_code_override: v.hsn_code_override ?? '',
                                     is_active: v.is_active !== false,
                                   })
                                 }
@@ -844,6 +901,28 @@ export function ProductsPage() {
                       value={variantForm.dimensions_cm}
                       onChange={(e) =>
                         setVariantForm((p) => ({ ...p, dimensions_cm: e.target.value }))
+                      }
+                    />
+                    <Select
+                      label="Variant Tax Override (Optional)"
+                      value={variantForm.tax_category_id}
+                      onChange={(e) =>
+                        setVariantForm((p) => ({ ...p, tax_category_id: e.target.value }))
+                      }
+                    >
+                      <option value="">Inherit from product</option>
+                      {taxCategories.map((tc) => (
+                        <option key={tc.id} value={tc.id}>
+                          {tc.name} {tc.hsn_code ? `(HSN ${tc.hsn_code})` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                    <Input
+                      label="Variant HSN Override (Optional)"
+                      placeholder="e.g. 33030090"
+                      value={variantForm.hsn_code_override}
+                      onChange={(e) =>
+                        setVariantForm((p) => ({ ...p, hsn_code_override: e.target.value }))
                       }
                     />
                   </div>

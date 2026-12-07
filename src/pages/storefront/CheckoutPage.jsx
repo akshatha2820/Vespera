@@ -739,23 +739,72 @@ export function CheckoutPage() {
               </div>
             )}
             {quote?.tax_configured ? (
-              Number(quote.igst_amount) > 0 ? (
+              quote?.gst_registration_mode && quote.gst_registration_mode !== 'regular' ? (
                 <div className="flex justify-between text-xs text-sf-ink-600">
-                  <dt>IGST (Inter-state)</dt>
-                  <dd className="tabular-nums">{formatPrice(quote.igst_amount)}</dd>
+                  <dt>Tax Treatment</dt>
+                  <dd>Bill of Supply (No GST charged)</dd>
                 </div>
               ) : (
-                <div className="flex justify-between text-xs text-sf-ink-600">
-                  <dt>CGST + SGST (Intra-state)</dt>
-                  <dd className="tabular-nums">
-                    {formatPrice(Number(quote.cgst_amount || 0) + Number(quote.sgst_amount || 0))}
-                  </dd>
-                </div>
+                <>
+                  {Number(quote?.taxable_value || 0) > 0 && (
+                    <div className="flex justify-between text-xs text-sf-ink-600">
+                      <dt>Taxable Value</dt>
+                      <dd className="tabular-nums">{formatPrice(quote.taxable_value)}</dd>
+                    </div>
+                  )}
+                  {Number(quote.igst_amount) > 0 ? (
+                    <div className="flex justify-between text-xs text-sf-ink-600">
+                      <dt>IGST (Inter-state)</dt>
+                      <dd className="tabular-nums">{formatPrice(quote.igst_amount)}</dd>
+                    </div>
+                  ) : Number(quote.utgst_amount) > 0 ? (
+                    <>
+                      <div className="flex justify-between text-xs text-sf-ink-600">
+                        <dt>CGST (Union Territory)</dt>
+                        <dd className="tabular-nums">{formatPrice(quote.cgst_amount)}</dd>
+                      </div>
+                      <div className="flex justify-between text-xs text-sf-ink-600">
+                        <dt>UTGST (Union Territory)</dt>
+                        <dd className="tabular-nums">{formatPrice(quote.utgst_amount)}</dd>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-xs text-sf-ink-600">
+                        <dt>CGST (Intra-state)</dt>
+                        <dd className="tabular-nums">{formatPrice(quote.cgst_amount || 0)}</dd>
+                      </div>
+                      <div className="flex justify-between text-xs text-sf-ink-600">
+                        <dt>SGST (Intra-state)</dt>
+                        <dd className="tabular-nums">{formatPrice(quote.sgst_amount || 0)}</dd>
+                      </div>
+                    </>
+                  )}
+                  {Array.isArray(quote?.tax_summary) && quote.tax_summary.length > 1 && (
+                    <div className="rounded bg-cream-200/70 p-2 text-[11px] text-sf-ink-600 space-y-0.5">
+                      {quote.tax_summary.map((slab) => (
+                        <div key={slab.rate_bps} className="flex justify-between">
+                          <span>GST Slab {slab.rate_pct}%</span>
+                          <span className="tabular-nums">{formatPrice(slab.tax_amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )
             ) : (
               <div className="flex justify-between text-xs text-sf-ink-400">
                 <dt>GST Breakdown</dt>
                 <dd>Pending tax confirmation</dd>
+              </div>
+            )}
+            {quote && Number(quote.round_off_amount || 0) !== 0 && (
+              <div className="flex justify-between text-xs text-sf-ink-600">
+                <dt>Round-off</dt>
+                <dd className="tabular-nums">
+                  {Number(quote.round_off_amount) > 0 ? '+' : ''}
+                  {formatPrice(quote.round_off_amount)}
+                </dd>
               </div>
             )}
             <div className="flex justify-between border-t border-cream-300 pt-3 text-base font-semibold text-sf-ink-900">
@@ -770,6 +819,18 @@ export function CheckoutPage() {
             <p className="flex items-center gap-1.5 text-xs text-sf-ink-600">
               <Truck className="h-4 w-4 text-forest-800 shrink-0" aria-hidden="true" />
               <span>{store.dispatch_time_text}</span>
+            </p>
+          )}
+
+          {quote?.place_of_supply_supported === false && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Delivery is currently supported only within Indian states and Union Territories.
+              </span>
             </p>
           )}
 
@@ -813,6 +874,7 @@ export function CheckoutPage() {
             loading={placing}
             disabled={
               !codAllowed ||
+              quote?.place_of_supply_supported === false ||
               Boolean(quote?.has_stock_issue) ||
               Boolean(quote?.maintenance_mode) ||
               Boolean(quoteError)

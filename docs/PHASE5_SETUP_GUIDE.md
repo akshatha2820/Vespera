@@ -185,3 +185,25 @@ Because existing `permission_action_enum` enforces the 7 fixed actions (`view`, 
 - `webhooks:view` / `webhooks:edit` -> webhook log inspection & retry (Master Admin)
 - `invoices:view` / `invoices:create` -> invoice viewing/download (Master Admin + Store Manager view) & PDF issue/re-generation (Master Admin)
 - `settings_payments:manage_settings`, `settings_tax:manage_settings`, `settings_invoice:manage_settings`, `settings_business:manage_settings`, `settings_email:manage_settings`, `settings_shipping:manage_settings` (Master Admin)
+
+
+---
+
+## Milestone P3 — Business Details, Accountant GST Rules & SQL Section 60 Update
+
+### 1. Execute SQL Section `60` in Supabase SQL Editor
+After Milestone P2 (`Sections 53–59`) has been executed cleanly, run **Section 60** from [database_setup.sql](file:///c:/Vespera/database/database_setup.sql) in **Supabase Dashboard → SQL Editor**:
+- Copy from `-- SECTION 60: PHASE 5 SERVER GST ENGINE, PLACE-OF-SUPPLY & COD SNAPSHOTS` through the end of the file and click **Run**.
+- This updates `get_public_store_config()`, upgrades `calculate_storefront_quote()` to full paise-exact GST compliance (CGST+SGST, CGST+UTGST for `AN/CH/DH/LA/LD`, IGST, inclusive/exclusive, proportional remainder-safe discounts, 3 shipping tax modes, grand-total round-off), and upgrades `place_cod_order()` to persist itemized GST & HSN snapshots plus `payments` rows.
+
+### 2. Accountant / Owner Decisions to Enter in Admin UI
+1. **Admin → GST & Taxes (`/admin/taxes`):**
+   - Select **GST Registration Status** (`Unregistered`, `Regular GST Registered`, or `Composition Scheme`).
+   - Enter **Legal Business Name**, **Trade Name**, **GSTIN**, optional **PAN**, **Registered Business State**, **Registered Address**.
+   - Select **Shipping & COD Tax Treatment** (default: *Apportion at Goods Rates*, pending accountant confirmation), **Invoice Issue Trigger**, **Series Prefixes** (`invoice_prefix`, `credit_note_prefix`), footer terms, and optional round-off / bank details.
+   - Create Tax Categories with verified 4/6/8-digit **HSN Codes** and add effective-dated GST rates (`0%`, `5%`, `18%`, `40%`; `12%` and `28%` are marked historical per the Sep 2025 GST Council revision).
+   - Check **Accountant-confirmed GST configuration ready** ONLY after the accountant verifies these values. Until checked, Vespera bills **zero GST** and displays an honest *"Pending tax confirmation"* notice.
+2. **Admin → Products & Variants (`/admin/products`):**
+   - Edit each active fragrance product and assign its **GST Tax Category & HSN** (or set a variant-level override if gift boxes/atomizers carry a different HSN/slab).
+3. **Admin → Store & Payment Settings (`/admin/settings`):**
+   - Keep **Online Razorpay Checkout** disabled (`false`) until Milestone P4–P5 Edge Functions and test-mode webhooks are deployed and verified.

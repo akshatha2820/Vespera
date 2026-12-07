@@ -233,6 +233,13 @@ export async function updateLowStockThreshold(variantId, threshold) {
 // ============================================================================
 // TAXES & COUPONS
 // ============================================================================
+export async function listIndianStates() {
+  const client = requireSupabase();
+  const { data, error } = await client.from('indian_states').select('*').order('name');
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function listTaxCategories() {
   const client = requireSupabase();
   const { data, error } = await client
@@ -240,28 +247,79 @@ export async function listTaxCategories() {
     .select('*, rates:tax_rates(*)')
     .order('name');
   if (error) throw error;
-  return data ?? [];
+  return (data ?? []).map((cat) => ({
+    ...cat,
+    rates: [...(cat.rates ?? [])].sort(
+      (a, b) => new Date(b.effective_from || 0).getTime() - new Date(a.effective_from || 0).getTime(),
+    ),
+  }));
 }
 
 export async function saveTaxCategory(payload) {
   const client = requireSupabase();
-  const { data, error } = payload.id
-    ? await client.from('tax_categories').update(payload).eq('id', payload.id).select().single()
-    : await client.from('tax_categories').insert(payload).select().single();
+  const clean = {
+    ...payload,
+    name: String(payload.name || '').trim(),
+    hsn_code: payload.hsn_code ? String(payload.hsn_code).trim() : null,
+    description: payload.description ? String(payload.description).trim() : null,
+  };
+  const { data, error } = clean.id
+    ? await client.from('tax_categories').update(clean).eq('id', clean.id).select().single()
+    : await client.from('tax_categories').insert(clean).select().single();
   if (error) throw error;
-  await logAdminAction('tax_category_saved', 'tax_category', data.id, { name: data.name });
+  await logAdminAction('tax_category_saved', 'tax_category', data.id, {
+    name: data.name,
+    hsn_code: data.hsn_code,
+  });
   return data;
 }
 
 export async function saveTaxRate(payload) {
   const client = requireSupabase();
-  const { data, error } = await client.from('tax_rates').insert(payload).select().single();
+  const cgst = Number(payload.cgst_rate || 0);
+  const sgst = Number(payload.sgst_rate || 0);
+  const utgst = Number(payload.utgst_rate ?? sgst);
+  const igst = Number(payload.igst_rate || 0);
+  const rateBps = Number.isFinite(Number(payload.rate_bps))
+    ? Math.round(Number(payload.rate_bps))
+    : Math.round((igst || cgst + sgst) * 100);
+
+  const insertPayload = {
+    tax_category_id: payload.tax_category_id,
+    cgst_rate: cgst,
+    sgst_rate: sgst,
+    utgst_rate: utgst,
+    igst_rate: igst,
+    rate_bps: rateBps,
+    label: payload.label?.trim() || `${(rateBps / 100).toFixed(rateBps % 100 === 0 ? 0 : 2)}% GST`,
+    is_tax_inclusive: payload.is_tax_inclusive !== false,
+    effective_from: payload.effective_from || new Date().toISOString(),
+    effective_to: payload.effective_to || null,
+    is_active: payload.is_active !== false,
+  };
+
+  const { data, error } = await client.from('tax_rates').insert(insertPayload).select().single();
   if (error) throw error;
   await logAdminAction('tax_rate_created', 'tax_rate', data.id, {
     cgst: data.cgst_rate,
     sgst: data.sgst_rate,
     igst: data.igst_rate,
+    rate_bps: data.rate_bps,
+    is_tax_inclusive: data.is_tax_inclusive,
   });
+  return data;
+}
+
+export async function toggleTaxRateActive(rateId, isActive) {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('tax_rates')
+    .update({ is_active: Boolean(isActive) })
+    .eq('id', rateId)
+    .select()
+    .single();
+  if (error) throw error;
+  await logAdminAction('tax_rate_toggled', 'tax_rate', rateId, { is_active: Boolean(isActive) });
   return data;
 }
 
