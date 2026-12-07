@@ -15,3 +15,20 @@ export const ADMIN_TOKENS = {
     sans: 'Manrope',
   },
 };
+
+export const STOREFRONT_PALETTE = {
+  cream50: '#FBF6EE',
+  cream100: '#F5EDE0',
+  forest900: '#1C2618',
+  forest800: '#243020',
+  forestCore: '#2B3A26',
+  forestShadow: '#161E13',
+  gold500: '#C9A15B',
+  gold400: '#DDB878',
+  amberDeep: '#704714',
+  ink900: '#2B261F',
+  ink600: '#5E564A',
+  sunGlow: '#FFE4B5',
+  keyCream: '#FFF3DC',
+  crystalClear: '#FFFDF9',
+};

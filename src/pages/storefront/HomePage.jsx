@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { fetchPublicCatalogue } from '@/services/storefrontService';
 import { getStoragePublicUrl } from '@/lib/supabase';
-import { formatPrice, getPriceRangeSummary } from '@/utils/price';
+import { getPriceRangeSummary } from '@/utils/price';
 import { ArchFrame } from '@/components/storefront/ArchFrame';
-import { WaveEdge } from '@/components/storefront/WaveEdge';
+import { HeroScrollFilm } from '@/components/storefront/HeroScrollFilm';
 import { StoreButton } from '@/components/storefront/StoreButton';
 import { SectionHeader } from '@/components/storefront/SectionHeader';
 import { ProductCard } from '@/components/storefront/ProductCard';
@@ -80,80 +80,15 @@ export function HomePage() {
         }
       />
 
-      {/* Hero Section (DESIGN.md §5.1) */}
-      <section className="relative overflow-hidden bg-cream-50 pt-8 pb-20 md:pt-12 md:pb-24">
-        <div className="sf-gradient-hero-wash pointer-events-none absolute inset-0" aria-hidden="true" />
-        <div className="relative mx-auto max-w-[1280px] px-5 md:px-8 xl:px-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            <div className="order-2 lg:order-1 lg:col-span-6 space-y-6">
-              <p className="text-xs font-medium uppercase tracking-[0.26em] text-sf-gold-700">
-                {brand.brand_name || 'Vespera'} · Fine Fragrance House
-              </p>
-              <h1 className="font-serif text-[44px] sm:text-[60px] xl:text-[74px] font-medium leading-[1.04] tracking-[-0.01em] text-sf-ink-900">
-                {heroBanner?.title ? (
-                  heroBanner.title
-                ) : (
-                  <>
-                    Quiet Luxury,
-                    <span className="block -mt-2">
-                      Bottled in{' '}
-                      <span className="font-script text-[58px] sm:text-[80px] xl:text-[104px] font-normal text-forest-800">
-                        Dusk
-                      </span>
-                    </span>
-                  </>
-                )}
-              </h1>
-              <p className="text-lg text-sf-ink-600 max-w-[44ch] leading-relaxed">
-                {heroBanner?.subtitle ||
-                  brand.description ||
-                  'High-concentration Extrait and Eau de Parfum crafted in sculptural glass flacons.'}
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <StoreButton to={heroBanner?.cta_url || '/shop'} variant="primary">
-                  <span>{heroBanner?.cta_label || 'Explore Collection'}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </StoreButton>
-                <StoreButton to="/collections/discovery-sets" variant="outline">
-                  Discovery Sets
-                </StoreButton>
-              </div>
-              {freeThreshold != null && (
-                <p className="text-xs text-sf-ink-600">
-                  Complimentary shipping over {formatPrice(freeThreshold)} across India.
-                </p>
-              )}
-            </div>
-
-            <div className="order-1 lg:order-2 lg:col-span-6 flex justify-center">
-              <div className="relative w-full max-w-[360px] sm:max-w-[420px]">
-                <ArchFrame goldOutline aspect="aspect-[3/4]">
-                  {heroImageUrl ? (
-                    <img
-                      src={heroImageUrl}
-                      alt={heroBanner?.title || 'Vespera signature fragrance flacons'}
-                      fetchPriority="high"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="h-full w-full bg-cream-200 flex items-center justify-center p-8 text-center">
-                      <span className="font-serif text-2xl text-sf-ink-600">Vespera Atelier</span>
-                    </div>
-                  )}
-                </ArchFrame>
-                <div
-                  aria-hidden="true"
-                  className="hidden sm:flex absolute -right-4 top-8 h-24 w-24 flex-col items-center justify-center rounded-full bg-forest-800 text-cream-50 ring-1 ring-sf-gold-500 ring-offset-4 ring-offset-cream-50 shadow-md text-center px-2"
-                >
-                  <Sparkles className="h-4 w-4 text-sf-gold-400 mb-1" />
-                  <span className="font-serif text-xs leading-tight">18–30% Oil Blend</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <WaveEdge className="absolute bottom-0 left-0 right-0" />
-      </section>
+      {/* Hero Scroll Film (replaces static hero, falls back to ArchFrame when reduced-motion or WebGL off) */}
+      <HeroScrollFilm
+        brand={brand}
+        heroBanner={heroBanner}
+        heroImageUrl={heroImageUrl}
+        freeThreshold={freeThreshold}
+        spotlightProduct={collectionList[0] ?? null}
+        loadingCatalogue={loadingCatalogue}
+      />
 
       {/* Shop by Scent — Five Arches (DESIGN.md §5.2 & Addendum V-3) */}
       <section className="mx-auto max-w-[1280px] px-5 md:px-8 xl:px-16 py-14 md:py-20 space-y-10">
