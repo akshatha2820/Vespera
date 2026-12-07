@@ -25,7 +25,7 @@
   - [storefront_account.test.jsx](file:///c:/Vespera/tests/storefront_account.test.jsx) (`3/3`): `AccountAddressesPage` CRUD & validation, `AccountOrdersPage` + Reorder, `AccountOrderDetailPage` tracking & timeline.
   - [storefront_checkout_tracking.test.jsx](file:///c:/Vespera/tests/storefront_checkout_tracking.test.jsx) (`3/3`): `paymentAdapter` Razorpay stub boundary & `toPaise`, idempotent guest COD `CheckoutPage` -> `OrderConfirmationPage` one-time token, `TrackOrderPage` lookup & cancellation submission.
   - [storefront_reviews_content.test.jsx](file:///c:/Vespera/tests/storefront_reviews_content.test.jsx) (`2/2`): Verified buyer review submission on `ProductDetailPage`, `[OWNER TO PROVIDE]` legal page banner.
-- `npm run build`: **Passed** (`5.18s`; `dist/assets/index-DFkFoCJZ.js` `433.58 kB`, `AdminRoutes-BFs41Mi4.js` `160.60 kB`, `StaffPortalPages-DoMlzVqn.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
+- `npm run build`: **Passed** (`6.99s`; `dist/assets/index-D8RHDs-M.js` `433.58 kB`, `AdminRoutes-Uj7EH10N.js` `161.97 kB`, `StaffPortalPages-CGLdHyTH.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
 - **Live Browser QA (`http://127.0.0.1:4173/` production preview):** Desktop (`1440×900`) opaque Search overlay, unobstructed top-right toast + opaque `MiniCartDrawer`, and Mobile (`375×812`) zero horizontal overflow + crisp 2-col cards + opaque `Filter Collection` drawer verified cleanly.
 
 ## Feature-to-Database Traceability Matrix (Phase 2)

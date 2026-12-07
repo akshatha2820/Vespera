@@ -2956,7 +2956,10 @@ BEGIN
   LEFT JOIN public.shipping_zones sz ON sz.id = sr.zone_id
   WHERE sr.is_active = true
     AND (sz.id IS NULL OR sz.is_active = true)
-  ORDER BY (sr.shipping_method = 'standard') DESC, sr.created_at ASC
+  ORDER BY
+    (CASE WHEN lower(COALESCE(p_payment_method, 'cod')) = 'cod' THEN sr.cod_available ELSE true END) DESC,
+    (sr.shipping_method = 'standard') DESC,
+    sr.created_at ASC
   LIMIT 1;
 
   IF v_shipping_rule.id IS NOT NULL THEN

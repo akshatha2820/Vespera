@@ -51,6 +51,7 @@ describe('Consolidated database/database_setup.sql Integrity & Security', () => 
     expect(sql).toContain('FOR UPDATE OF inv');
     expect(sql).toContain('v_coupon_code TEXT := NULL;');
     expect(sql).toContain("'coupon_code', v_coupon_code,");
+    expect(sql).toContain('THEN sr.cod_available ELSE true END) DESC');
     expect(sql).toContain('bootstrap_first_master_admin');
     expect(sql).toContain('SET search_path = public');
   });

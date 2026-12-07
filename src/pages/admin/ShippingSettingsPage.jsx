@@ -122,6 +122,32 @@ export function ShippingSettingsPage() {
     }
   }
 
+  async function handleQuickToggleCod(rule) {
+    try {
+      await saveShippingRule({
+        id: rule.id,
+        zone_id: rule.zone_id || null,
+        rule_name: rule.rule_name,
+        shipping_method: rule.shipping_method || 'standard',
+        flat_rate: rule.flat_rate,
+        free_shipping_threshold: rule.free_shipping_threshold,
+        cod_available: !rule.cod_available,
+        cod_fee: rule.cod_fee,
+        return_shipping_policy: rule.return_shipping_policy || null,
+        is_active: Boolean(rule.is_active),
+      });
+      pushToast(
+        !rule.cod_available
+          ? `COD enabled for "${rule.rule_name}".`
+          : `COD disabled for "${rule.rule_name}".`,
+        'success',
+      );
+      await load();
+    } catch (err) {
+      pushToast(err.message || 'Unable to update COD setting.', 'error');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -221,6 +247,18 @@ export function ShippingSettingsPage() {
       </SectionCard>
 
       <SectionCard title="Shipping Rules">
+        {rules.some((r) => r.is_active && !r.cod_available) && (
+          <div
+            role="status"
+            className="mb-4 rounded-sm border border-semantic-warning/40 bg-ivory-secondary px-4 py-3 text-xs text-ink"
+          >
+            <strong>Storefront Notice:</strong> One or more active shipping rules still have{' '}
+            <strong>COD Disabled</strong> (for example <code>standard</code> dispatch). Storefront
+            checkout uses the active <code>standard</code> rule first — click{' '}
+            <strong>Enable COD</strong> below or open <strong>Edit</strong> and check{' '}
+            <strong>COD Available</strong>.
+          </div>
+        )}
         <DataTable
           loading={loading}
           rows={rules}
@@ -251,10 +289,24 @@ export function ShippingSettingsPage() {
             {
               key: 'cod',
               header: 'COD',
-              render: (r) =>
-                r.cod_available
-                  ? `Enabled (${r.cod_fee !== null ? formatINR(r.cod_fee) : '₹0'})`
-                  : 'Disabled',
+              render: (r) => (
+                <div className="flex items-center gap-2">
+                  <span>
+                    {r.cod_available
+                      ? `Enabled (${r.cod_fee !== null ? formatINR(r.cod_fee) : '₹0'})`
+                      : 'Disabled'}
+                  </span>
+                  {canManage && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleQuickToggleCod(r)}
+                    >
+                      {r.cod_available ? 'Disable COD' : 'Enable COD'}
+                    </Button>
+                  )}
+                </div>
+              ),
             },
             {
               key: 'is_active',
