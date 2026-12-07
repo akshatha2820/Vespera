@@ -9,6 +9,16 @@
       content="Discover Vespera signature Extrait de Parfum, Eau de Parfum, 10 ml travel atomizers, and discovery sample sets crafted for India."
     />
     <meta name="theme-color" content="#243020" />
+    <script>
+      try {
+        var t = localStorage.getItem('vespera_theme_v1');
+        if (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) t = 'dark';
+        if (t === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

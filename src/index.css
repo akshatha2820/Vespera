@@ -35,6 +35,93 @@
     color: var(--color-ink);
     font-size: 16px;
     line-height: 1.6;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* Elevate raw bg-white surfaces seamlessly in dark mode without altering text-white */
+  [data-theme='dark'] .bg-white,
+  [data-theme='dark'] .bg-white\/95,
+  [data-theme='dark'] .bg-white\/90 {
+    background-color: var(--color-white) !important;
+  }
+
+  /* Preserve WCAG AA contrast on dark-background pills, sidebars & outlines in dark mode */
+  [data-theme='dark'] .bg-forest-800,
+  [data-theme='dark'] .bg-forest-600 {
+    color: #FBF6EE;
+  }
+  [data-theme='dark'] .bg-forest-800 .text-cream-50,
+  [data-theme='dark'] .bg-forest-800 .text-cream-100,
+  [data-theme='dark'] .bg-forest-600 .text-cream-50,
+  [data-theme='dark'] .text-cream-50.bg-forest-800,
+  [data-theme='dark'] .text-cream-100.bg-forest-800,
+  [data-theme='dark'] .text-cream-50.bg-forest-600,
+  [data-theme='dark'] .sf-gradient-footer,
+  [data-theme='dark'] .sf-gradient-footer .text-cream-50,
+  [data-theme='dark'] .sf-gradient-footer .text-cream-100 {
+    color: #FBF6EE !important;
+  }
+  [data-theme='dark'] .text-forest-800,
+  [data-theme='dark'] .hover\:text-forest-800:hover,
+  [data-theme='dark'] .hover\:text-forest-600:hover {
+    color: #B9D4AD;
+  }
+  [data-theme='dark'] .border-forest-800,
+  [data-theme='dark'] .hover\:border-forest-800:hover {
+    border-color: #6E9162;
+  }
+  [data-theme='dark'] .bg-sf-gold-500.text-forest-900,
+  [data-theme='dark'] .bg-sf-gold-500 .text-forest-900 {
+    color: #1A1D18 !important;
+  }
+
+  /* Admin & Staff dark sidebar / primary button contrast */
+  [data-theme='dark'] .bg-espresso-deep,
+  [data-theme='dark'] .bg-espresso-deep .text-ivory {
+    color: #F5EDE2;
+  }
+  [data-theme='dark'] .bg-espresso-deep .text-champagne\/85,
+  [data-theme='dark'] .bg-espresso-deep .text-champagne {
+    color: #D8C7B4;
+  }
+  [data-theme='dark'] .bg-espresso.text-ivory,
+  [data-theme='dark'] .bg-espresso .text-gold {
+    background-color: #362B22;
+    color: #F5EDE2;
+  }
+  [data-theme='dark'] button.bg-espresso,
+  [data-theme='dark'] a.bg-espresso {
+    background-color: #C49752;
+    color: #16110C;
+  }
+  [data-theme='dark'] .text-espresso {
+    color: #E2BE7E;
+  }
+  [data-theme='dark'] .border-espresso {
+    border-color: #C49752;
+  }
+  [data-theme='dark'] .hover\:bg-espresso:hover {
+    background-color: #C49752;
+    color: #16110C;
+  }
+
+  [data-theme='dark'] .sf-gradient-hero-wash {
+    background: radial-gradient(circle at 20% 25%, rgba(212, 175, 106, 0.08) 0%, transparent 65%);
+  }
+
+  [data-theme='dark'] .sf-gradient-footer {
+    background: linear-gradient(180deg, #121710 0%, #0B0E0A 100%);
+  }
+
+  [data-theme='dark'] input::placeholder,
+  [data-theme='dark'] textarea::placeholder {
+    color: var(--sf-ink-400);
+  }
+
+  [data-theme='dark'] select,
+  [data-theme='dark'] input,
+  [data-theme='dark'] textarea {
+    color-scheme: dark;
   }
 
   h1,

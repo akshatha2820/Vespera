@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchStaffNotifications, touchStaffLastSeen } from '@/services/staffService';
-import { Badge } from '@/components/ui';
+import { Badge, ThemeToggle } from '@/components/ui';
 
 const STAFF_NAV_GROUPS = [
   {
@@ -175,6 +175,10 @@ export function StaffLayout() {
           Work actions are logged for operational accountability.
         </p>
 
+        <div className="flex items-center gap-2">
+          <ThemeToggle variant="console" showLabel className="flex-1 justify-center" />
+        </div>
+
         <button
           type="button"
           onClick={() => void handleSignOut()}
@@ -222,7 +226,10 @@ export function StaffLayout() {
             <Menu className="h-5 w-5" />
           </button>
           <span className="font-serif text-lg font-semibold text-ink">Vespera Staff</span>
-          <Badge tone="gold">{staffRoleName || 'Staff'}</Badge>
+          <div className="flex items-center gap-2">
+            <ThemeToggle variant="console" />
+            <Badge tone="gold">{staffRoleName || 'Staff'}</Badge>
+          </div>
         </header>
 
         <main id="staff-main" className="flex-1 p-5 sm:p-8 max-w-7xl w-full mx-auto">

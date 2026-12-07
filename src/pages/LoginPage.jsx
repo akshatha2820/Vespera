@@ -1,8 +1,14 @@
 import { useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
-import { Lock, Mail } from 'lucide-react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { Button, Input } from '@/components/ui';
+import { Button, Input, ThemeToggle } from '@/components/ui';
+import {
+  CapsLockNotice,
+  ConfirmPasswordMatchBadge,
+  PasswordStrengthMeter,
+} from '@/components/auth/PasswordStrengthMeter';
+import { formatFriendlyAuthError } from '@/utils/passwordStrength';
 
 export function LoginPage() {
   const {
@@ -27,6 +33,8 @@ export function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -35,6 +43,7 @@ export function LoginPage() {
   const [forgotEmailHelpOpen, setForgotEmailHelpOpen] = useState(false);
   const [recoveryPassword, setRecoveryPassword] = useState('');
   const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoveryShowPass, setRecoveryShowPass] = useState(false);
   const [recoveryDone, setRecoveryDone] = useState(false);
 
   if (!loading && user && isStaff && !passwordRecoveryPending) {
@@ -100,7 +109,7 @@ export function LoginPage() {
     setSubmitting(true);
     const res = await signInWithPassword(email, password);
     setSubmitting(false);
-    if (res.error) setError(res.error);
+    if (res.error) setError(formatFriendlyAuthError(res.error));
   }
 
   async function handleRequestOtp(e) {
@@ -114,7 +123,7 @@ export function LoginPage() {
     const res = await sendEmailOtp(email);
     setSubmitting(false);
     if (res.error) {
-      setError(res.error);
+      setError(formatFriendlyAuthError(res.error));
       return;
     }
     setOtpSent(true);
@@ -134,14 +143,29 @@ export function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen bg-ivory flex items-center justify-center p-6">
-      <div className="w-full max-w-md space-y-6">
+    <main className="min-h-screen bg-ivory flex flex-col justify-between p-6">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Return to Storefront</span>
+        </Link>
+        <ThemeToggle variant="console" showLabel />
+      </div>
+
+      <div className="mx-auto w-full max-w-md space-y-6 my-auto py-8">
         <div className="text-center space-y-2">
           <img
             src="/assets/vespera-logo.png"
             alt="Vespera"
             className="mx-auto h-16 w-auto object-contain"
           />
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-deep">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Authorized Operations Console</span>
+          </p>
           <h1 className="font-serif text-4xl font-semibold text-ink">Vespera Admin</h1>
           <p className="text-sm text-ink-muted">
             Secure operations portal. Restricted to authorized staff accounts.
@@ -177,24 +201,41 @@ export function LoginPage() {
                   Minimum 10 characters including uppercase, lowercase, and a number.
                 </p>
               </div>
-              <Input
-                label="New Password"
-                type="password"
-                required
-                autoComplete="new-password"
-                placeholder="Min 10 chars with uppercase, lowercase, number"
-                value={recoveryPassword}
-                onChange={(e) => setRecoveryPassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  label="New Password"
+                  type={recoveryShowPass ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  placeholder="Min 10 chars with uppercase, lowercase, number"
+                  value={recoveryPassword}
+                  onChange={(e) => setRecoveryPassword(e.target.value)}
+                  onKeyUp={(e) => setCapsLockOn(Boolean(e.getModifierState?.('CapsLock')))}
+                />
+                <button
+                  type="button"
+                  aria-label={recoveryShowPass ? 'Hide password' : 'Show password'}
+                  onClick={() => setRecoveryShowPass((s) => !s)}
+                  className="absolute right-3 top-9 text-ink-muted hover:text-ink"
+                >
+                  {recoveryShowPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <CapsLockNotice active={capsLockOn} />
+              <PasswordStrengthMeter password={recoveryPassword} minLength={10} />
               <Input
                 label="Confirm New Password"
-                type="password"
+                type={recoveryShowPass ? 'text' : 'password'}
                 required
                 autoComplete="new-password"
                 placeholder="Repeat new password"
                 value={recoveryConfirm}
                 onChange={(e) => setRecoveryConfirm(e.target.value)}
                 error={error ?? undefined}
+              />
+              <ConfirmPasswordMatchBadge
+                password={recoveryPassword}
+                confirmPassword={recoveryConfirm}
               />
               <Button type="submit" variant="primary" fullWidth loading={submitting}>
                 Update Admin Password
@@ -295,16 +336,28 @@ export function LoginPage() {
                     onChange={(e) => setEmail(e.target.value)}
                   />
                   <div className="space-y-1.5">
-                    <Input
-                      label="Password"
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      placeholder="Enter password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      error={error ?? undefined}
-                    />
+                    <div className="relative">
+                      <Input
+                        label="Password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        placeholder="Enter password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        onKeyUp={(e) => setCapsLockOn(Boolean(e.getModifierState?.('CapsLock')))}
+                        error={error ?? undefined}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-9 text-ink-muted hover:text-ink"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <CapsLockNotice active={capsLockOn} />
                     <div className="flex justify-end">
                       <button
                         type="button"
@@ -394,6 +447,9 @@ export function LoginPage() {
             </p>
           </div>
         </div>
+      </div>
+      <div className="text-center text-[11px] text-ink-muted">
+        Zero client secrets · Protected by Supabase RLS &amp; activity auditing
       </div>
     </main>
   );

@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Eye, EyeOff, Lock } from 'lucide-react';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ArrowLeft, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { mapStaffError, validateStaffPasswordStrength } from '@/lib/rbac';
-import { Badge, Button, Input } from '@/components/ui';
+import { Badge, Button, Input, ThemeToggle } from '@/components/ui';
+import {
+  CapsLockNotice,
+  ConfirmPasswordMatchBadge,
+  PasswordStrengthMeter,
+} from '@/components/auth/PasswordStrengthMeter';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
 import { StaffLayout } from '@/components/layout/StaffLayout';
 import { StaffDashboardPage } from '@/pages/staff/StaffDashboardPage';
@@ -37,6 +42,7 @@ function StaffLoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [forgotMode, setForgotMode] = useState(false);
@@ -133,15 +139,30 @@ function StaffLoginPage() {
   }
 
   return (
-    <main className="min-h-screen bg-ivory flex items-center justify-center p-6">
+    <main className="min-h-screen bg-ivory flex flex-col justify-between p-6">
       <RouteMeta title="Staff Sign In" noindex />
-      <div className="w-full max-w-md space-y-6">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Return to Storefront</span>
+        </Link>
+        <ThemeToggle variant="console" showLabel />
+      </div>
+
+      <div className="mx-auto w-full max-w-md space-y-6 my-auto py-8">
         <div className="text-center space-y-2">
           <img
             src="/assets/vespera-logo.png"
             alt="Vespera"
             className="mx-auto h-14 w-auto object-contain"
           />
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-deep">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Vespera Atelier Team</span>
+          </p>
           <h1 className="font-serif text-4xl font-semibold text-ink">Vespera Staff Portal</h1>
           <p className="text-sm text-ink-muted">
             Sign in with your assigned staff credentials. Only operational work actions are logged.
@@ -185,6 +206,11 @@ function StaffLoginPage() {
                 value={recoveryConfirm}
                 onChange={(e) => setRecoveryConfirm(e.target.value)}
                 error={error ?? undefined}
+              />
+              <PasswordStrengthMeter password={recoveryPassword} minLength={10} />
+              <ConfirmPasswordMatchBadge
+                password={recoveryPassword}
+                confirmPassword={recoveryConfirm}
               />
               <Button type="submit" variant="primary" fullWidth loading={submitting}>
                 Update Password &amp; Enter Portal
@@ -262,6 +288,7 @@ function StaffLoginPage() {
                     placeholder="Enter password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    onKeyUp={(e) => setCapsLockOn(Boolean(e.getModifierState?.('CapsLock')))}
                     error={error ?? undefined}
                   />
                   <button
@@ -273,6 +300,7 @@ function StaffLoginPage() {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                <CapsLockNotice active={capsLockOn} />
                 <div className="flex justify-end">
                   <button
                     type="button"
@@ -310,6 +338,9 @@ function StaffLoginPage() {
             )}
           </div>
         </div>
+      </div>
+      <div className="text-center text-[11px] text-ink-muted">
+        Role-scoped access · Operational actions recorded in activity history
       </div>
     </main>
   );

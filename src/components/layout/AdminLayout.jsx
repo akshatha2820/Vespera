@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { Badge } from '@/components/ui';
+import { Badge, ThemeToggle } from '@/components/ui';
 
 const NAV_GROUPS = [
   {
@@ -180,6 +180,7 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-3">
+            <ThemeToggle variant="console" />
             <Badge tone="neutral">{staffRoleName ?? staffRole ?? 'Staff'}</Badge>
             <button
               type="button"

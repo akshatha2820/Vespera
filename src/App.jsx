@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthContext';
+import { ThemeProvider } from '@/context/ThemeContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { StoreConfigProvider } from '@/context/StoreConfigContext';
 import { CartProvider } from '@/context/CartContext';
@@ -85,8 +86,9 @@ function RouteLoader() {
 export function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter>
-        <ScrollToTop />
+      <ThemeProvider>
+        <BrowserRouter>
+          <ScrollToTop />
         <ToastProvider>
           <AuthProvider>
             <StoreConfigProvider>
@@ -157,6 +159,7 @@ export function App() {
           </AuthProvider>
         </ToastProvider>
       </BrowserRouter>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

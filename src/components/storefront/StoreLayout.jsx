@@ -23,6 +23,7 @@ import { fetchPublicCatalogue, subscribeNewsletter } from '@/services/storefront
 import { ArchFrame } from './ArchFrame';
 import { MiniCartDrawer } from './MiniCartDrawer';
 import { SearchOverlay } from './SearchOverlay';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export function StoreLayout() {
   const { user, isStaff = false, isMasterAdmin = false } = useAuth();
@@ -290,6 +291,7 @@ export function StoreLayout() {
 
           {/* Utility Icons (44x44 touch targets) */}
           <div className="flex items-center gap-1 sm:gap-2">
+            <ThemeToggle variant="storefront" className="hidden sm:inline-flex" />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -589,6 +591,9 @@ export function StoreLayout() {
                   Switch to Admin Panel →
                 </Link>
               )}
+              <div className="pt-2 border-t border-cream-300">
+                <ThemeToggle variant="storefront" showLabel className="w-full justify-center" />
+              </div>
               {showStaffSwitch && (
                 <Link
                   to="/staff"

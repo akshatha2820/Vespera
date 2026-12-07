@@ -6,3 +6,4 @@ export { DataTable } from './DataTable';
 export { Input, Select, Textarea } from './FormFields';
 export { ConfirmDialog, Modal } from './Modal';
 export { PageHeader } from './PageHeader';
+export { ThemeToggle } from './ThemeToggle';

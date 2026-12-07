@@ -1,10 +1,32 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Lock, Mail, Phone, Smartphone, User } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  User,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { EmailSchema, IndianPhoneSchema } from '@/lib/schemas';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
 import { StoreButton } from '@/components/storefront/StoreButton';
+import {
+  CapsLockNotice,
+  ConfirmPasswordMatchBadge,
+  PasswordStrengthMeter,
+} from '@/components/auth/PasswordStrengthMeter';
+import {
+  evaluateCustomerPassword,
+  formatFriendlyAuthError,
+} from '@/utils/passwordStrength';
 
 const EMAIL_TYPO_MAP = {
   'gamil.com': 'gmail.com',
@@ -22,6 +44,24 @@ function getEmailTypoSuggestion(rawEmail) {
   const fixedDomain = EMAIL_TYPO_MAP[parts[1]];
   return fixedDomain ? `${parts[0]}@${fixedDomain}` : null;
 }
+
+const ATELIER_PERKS = [
+  {
+    icon: ShieldCheck,
+    title: 'Verified GST Tax Invoices',
+    detail: 'Instant downloadable HSN & GST breakdowns saved on every order.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Saved Bag & Fragrance Wishlist',
+    detail: 'Sync Extrait de Parfum discoveries and quick reorders across devices.',
+  },
+  {
+    icon: KeyRound,
+    title: 'Seamless Guest Order Linking',
+    detail: 'Orders placed earlier with the same email appear automatically in your account.',
+  },
+];
 
 export function CustomerSignInPage({ initialMode = 'signin' }) {
   const {
@@ -60,6 +100,8 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -89,6 +131,10 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     return <Navigate to={redirectTarget} replace />;
   }
 
+  function handleKeyCapsLock(e) {
+    setCapsLockOn(Boolean(e.getModifierState?.('CapsLock')));
+  }
+
   const handleRecoveryRequest = async (e) => {
     e.preventDefault();
     setForgotError(null);
@@ -105,7 +151,7 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
       await requestPasswordReset(email, '/sign-in');
       setForgotSent(true);
     } catch (err) {
-      setForgotError(err?.message || 'Unable to send reset link.');
+      setForgotError(formatFriendlyAuthError(err) || 'Unable to send reset link.');
     } finally {
       setForgotLoading(false);
     }
@@ -131,7 +177,7 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
       await completePasswordRecovery(recoveryPassword, { isStaffFlow: false });
       setRecoveryDone(true);
     } catch (err) {
-      setRecoveryError(err?.message || 'Unable to save new password.');
+      setRecoveryError(formatFriendlyAuthError(err) || 'Unable to save new password.');
     } finally {
       setRecoverySubmitting(false);
     }
@@ -140,14 +186,15 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
   if (passwordRecoveryPending && !recoveryDone) {
     return (
       <section className="mx-auto max-w-md px-5 py-12 md:py-16">
-        <div className="rounded-xl border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sm space-y-6">
+        <RouteMeta title="Set New Password" noindex />
+        <div className="rounded-md border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sf-card space-y-6">
           <div className="text-center space-y-2">
-            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.18em] text-forest-700">
+            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.2em] text-sf-gold-700">
               Account Recovery
             </span>
-            <h1 className="font-display text-3xl text-sf-ink-900">Set New Password</h1>
+            <h1 className="font-serif text-3xl font-medium text-sf-ink-900">Set New Password</h1>
             <p className="text-sm text-sf-ink-600">
-              Choose a new password (minimum 8 characters) to continue into your account.
+              Choose a strong password (minimum 8 characters) to continue into your account.
             </p>
           </div>
           <form onSubmit={handleRecoveryComplete} className="space-y-4" noValidate>
@@ -168,6 +215,7 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
                   placeholder="Min 8 characters"
                   value={recoveryPassword}
                   onChange={(e) => setRecoveryPassword(e.target.value)}
+                  onKeyUp={handleKeyCapsLock}
                   className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-11 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
                 />
                 <button
@@ -179,7 +227,11 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
                   {recoveryShowPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <CapsLockNotice active={capsLockOn} />
             </div>
+
+            <PasswordStrengthMeter password={recoveryPassword} minLength={8} />
+
             <div className="space-y-1.5">
               <label htmlFor="recovery-confirm" className="block text-sm font-medium text-sf-ink-900">
                 Confirm New Password
@@ -194,7 +246,12 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
                 onChange={(e) => setRecoveryConfirm(e.target.value)}
                 className="h-[52px] w-full rounded-sm border border-cream-300 bg-white px-4 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
               />
+              <ConfirmPasswordMatchBadge
+                password={recoveryPassword}
+                confirmPassword={recoveryConfirm}
+              />
             </div>
+
             {recoveryError && (
               <p role="alert" className="text-xs text-semantic-error">
                 {recoveryError}
@@ -211,21 +268,23 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
   }
 
   if (forgotMode) {
+    const emailTypo = getEmailTypoSuggestion(email);
     return (
       <section className="mx-auto max-w-md px-5 py-12 md:py-16">
-        <div className="rounded-xl border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sm space-y-6">
+        <RouteMeta title="Reset Your Password" noindex />
+        <div className="rounded-md border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sf-card space-y-6">
           <div className="text-center space-y-2">
-            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.18em] text-forest-700">
+            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.2em] text-sf-gold-700">
               Vespera Account Help
             </span>
-            <h1 className="font-display text-3xl text-sf-ink-900">Reset Your Password</h1>
+            <h1 className="font-serif text-3xl font-medium text-sf-ink-900">Reset Your Password</h1>
             <p className="text-sm text-sf-ink-600">
               Enter your account email and we will send you a password reset link.
             </p>
           </div>
           {forgotSent ? (
             <div className="space-y-4 text-center">
-              <p className="rounded-md border border-forest-800/20 bg-cream-100 px-4 py-3 text-sm text-forest-900">
+              <p className="rounded-sm border border-forest-800/20 bg-cream-100 px-4 py-3 text-sm text-sf-ink-900">
                 Reset link sent to <strong>{email}</strong>. Open the link in your email to choose
                 a new password.
               </p>
@@ -263,6 +322,18 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
                     className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 placeholder:text-sf-ink-400 focus:border-forest-800 focus:outline-none"
                   />
                 </div>
+                {emailTypo && (
+                  <p className="text-xs text-semantic-warning">
+                    Did you mean <strong>{emailTypo}</strong>?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setEmail(emailTypo)}
+                      className="font-semibold underline text-forest-800"
+                    >
+                      Fix email
+                    </button>
+                  </p>
+                )}
               </div>
               {forgotError && (
                 <p role="alert" className="text-xs text-semantic-error">
@@ -315,7 +386,7 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     setSubmitting(true);
     const res = await signInWithPassword(parsedEmail.data, password);
     setSubmitting(false);
-    if (res.error) setError(res.error);
+    if (res.error) setError(formatFriendlyAuthError(res.error));
   }
 
   async function handleSignUp(e) {
@@ -339,8 +410,13 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
         return;
       }
     }
-    if (password.length < 8) {
+    const strength = evaluateCustomerPassword(password, 8);
+    if (!strength.checks.minLength) {
       setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (!strength.meetsMinimum) {
+      setError('Use a stronger password including lowercase letters and a number or uppercase letter.');
       return;
     }
     if (password !== confirmPassword) {
@@ -358,13 +434,15 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     setSubmitting(false);
 
     if (res.error) {
-      setError(res.error);
+      setError(formatFriendlyAuthError(res.error));
       return;
     }
     if (res.needsConfirmation) {
       setInfoMessage(
         'Account created. Please check your inbox and confirm your email address, then sign in.',
       );
+      setPassword('');
+      setConfirmPassword('');
       setMode('signin');
     }
   }
@@ -386,7 +464,7 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     const res = await sendCustomerEmailOtp(parsed.data);
     setSubmitting(false);
     if (res.error) {
-      setError(res.error);
+      setError(formatFriendlyAuthError(res.error));
       return;
     }
     setOtpSent(true);
@@ -404,346 +482,150 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     const res = await verifyEmailOtp(email, otp);
     setSubmitting(false);
     if (res.error) {
-      setError(res.error);
+      setError(formatFriendlyAuthError(res.error));
     }
   }
 
+  const emailTypo = getEmailTypoSuggestion(email);
+
   return (
-    <section className="mx-auto max-w-md px-5 py-12 sm:py-16">
+    <section className="mx-auto max-w-5xl px-5 md:px-8 py-10 sm:py-16">
       <RouteMeta
         title={mode === 'signup' ? 'Create Account' : 'Sign In'}
         description="Sign in or create your Vespera account to manage addresses, wishlist, and orders."
         noindex
       />
-      <div className="rounded-md border border-cream-300 bg-cream-50 p-6 sm:p-8 shadow-sf-card space-y-6">
-        <div className="text-center space-y-2">
-          <p className="text-xs font-medium uppercase tracking-[0.25em] text-sf-gold-700">
-            Vespera Account
-          </p>
-          <h1 className="font-serif text-3xl sm:text-4xl font-medium text-sf-ink-900">
-            {mode === 'signup'
-              ? 'Create Account'
-              : mode === 'otp'
-                ? 'Sign In with Email Code'
-                : 'Welcome Back'}
-          </h1>
-          <p className="text-sm text-sf-ink-600">
-            {mode === 'signup'
-              ? 'Save Indian delivery addresses, sync your wishlist, and track orders cleanly.'
-              : 'Access your saved addresses, wishlist, and Vespera order history.'}
-          </p>
-        </div>
 
-        {/* Mode Switcher */}
-        <div
-          role="tablist"
-          aria-label="Account authentication method"
-          className="grid grid-cols-3 rounded-pill border border-cream-300 bg-cream-100 p-1 text-xs font-medium"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signin'}
-            onClick={() => switchMode('signin')}
-            className={`rounded-pill py-2 transition-colors ${
-              mode === 'signin'
-                ? 'bg-forest-800 text-cream-50'
-                : 'text-sf-ink-600 hover:text-sf-ink-900'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
-            onClick={() => switchMode('signup')}
-            className={`rounded-pill py-2 transition-colors ${
-              mode === 'signup'
-                ? 'bg-forest-800 text-cream-50'
-                : 'text-sf-ink-600 hover:text-sf-ink-900'
-            }`}
-          >
-            Sign Up
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'otp'}
-            onClick={() => switchMode('otp')}
-            className={`rounded-pill py-2 transition-colors ${
-              mode === 'otp'
-                ? 'bg-forest-800 text-cream-50'
-                : 'text-sf-ink-600 hover:text-sf-ink-900'
-            }`}
-          >
-            Email OTP
-          </button>
-        </div>
-
-        {infoMessage && (
-          <p
-            role="status"
-            className="rounded-sm border border-semantic-success/40 bg-white p-3 text-xs text-semantic-success"
-          >
-            {infoMessage}
-          </p>
-        )}
-
-        {mode === 'signin' && (
-          <form onSubmit={handlePasswordSignIn} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
-              <label htmlFor="signin-email" className="block text-sm font-medium text-sf-ink-900">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="signin-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
-              {getEmailTypoSuggestion(email) && (
-                <p className="text-xs text-semantic-warning">
-                  Did you mean <strong>{getEmailTypoSuggestion(email)}</strong>?{' '}
-                  <button
-                    type="button"
-                    onClick={() => setEmail(getEmailTypoSuggestion(email))}
-                    className="font-semibold underline text-forest-800"
-                  >
-                    Fix email
-                  </button>
-                </p>
-              )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+        {/* Left Atelier Benefits Showcase */}
+        <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between rounded-md border border-cream-300 bg-forest-800 p-8 text-cream-50 shadow-sf-card">
+          <div className="space-y-6">
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/vespera-logo.png"
+                alt="Vespera"
+                className="h-10 w-10 rounded-full object-contain bg-cream-50/10 p-1"
+              />
+              <span className="text-xs font-semibold uppercase tracking-[0.25em] text-sf-gold-400">
+                Vespera Atelier
+              </span>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="signin-password" className="block text-sm font-medium text-sf-ink-900">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotMode(true);
-                    setForgotSent(false);
-                    setForgotError(null);
-                  }}
-                  className="text-xs font-medium text-forest-800 underline hover:text-forest-900"
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className="relative">
-                <Lock
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="signin-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-11 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  onClick={() => setShowPassword((s) => !s)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div role="alert" className="space-y-1 text-xs text-semantic-error">
-                <p>{error}</p>
-                {/invalid login credentials/i.test(error) && (
-                  <p className="text-sf-ink-600">
-                    Double-check your email spelling &amp; password. If your earlier Sign Up failed
-                    or is awaiting email confirmation, disable <strong>Confirm email</strong> in
-                    Supabase Auth → Providers → Email and register again.
-                  </p>
-                )}
-              </div>
-            )}
-
-            <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
-              <span>Sign In</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </StoreButton>
-
-            <p className="text-center text-xs text-sf-ink-600">
-              New to Vespera?{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('signup')}
-                className="font-semibold text-forest-800 underline"
-              >
-                Create an account
-              </button>
-            </p>
-          </form>
-        )}
-
-        {mode === 'signup' && (
-          <form onSubmit={handleSignUp} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
-              <label htmlFor="signup-name" className="block text-sm font-medium text-sf-ink-900">
-                Full Name *
-              </label>
-              <div className="relative">
-                <User
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="signup-name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  placeholder="Aarav Mehta"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="signup-email" className="block text-sm font-medium text-sf-ink-900">
-                Email Address *
-              </label>
-              <div className="relative">
-                <Mail
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="signup-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="signup-phone" className="block text-sm font-medium text-sf-ink-900">
-                Mobile Number (+91, Optional)
-              </label>
-              <div className="relative">
-                <Phone
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="signup-phone"
-                  type="tel"
-                  placeholder="+91 9876543210"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="signup-pass" className="block text-sm font-medium text-sf-ink-900">
-                  Password *
-                </label>
-                <div className="relative">
-                  <input
-                    id="signup-pass"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    required
-                    placeholder="Min 8 chars"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-3 pr-10 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setShowPassword((s) => !s)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="signup-pass-confirm"
-                  className="block text-sm font-medium text-sf-ink-900"
-                >
-                  Confirm *
-                </label>
-                <input
-                  id="signup-pass-confirm"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  placeholder="Repeat password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="h-[48px] w-full rounded-sm border border-cream-300 bg-white px-3 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <p role="alert" className="text-xs text-semantic-error">
-                {error}
+            <div className="space-y-3">
+              <h2 className="font-serif text-4xl font-medium leading-tight text-cream-50">
+                Your Private Fragrance Sanctuary
+              </h2>
+              <p className="text-sm text-cream-200 leading-relaxed">
+                Crafted in small batches for India. Manage saved delivery destinations, download GST
+                invoices, and resume checkout seamlessly.
               </p>
-            )}
+            </div>
 
-            <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
-              <span>Create Account</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </StoreButton>
+            <ul className="space-y-4 pt-2 border-t border-cream-50/15">
+              {ATELIER_PERKS.map((perk) => {
+                const PerkIcon = perk.icon;
+                return (
+                  <li key={perk.title} className="flex items-start gap-3">
+                    <PerkIcon className="h-4 w-4 text-sf-gold-400 shrink-0 mt-1" aria-hidden="true" />
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium text-cream-50">{perk.title}</p>
+                      <p className="text-xs text-cream-200/85 leading-relaxed">{perk.detail}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
 
-            <p className="text-center text-xs text-sf-ink-600">
-              Already have an account?{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('signin')}
-                className="font-semibold text-forest-800 underline"
-              >
-                Sign in
-              </button>
+          <div className="pt-6 border-t border-cream-50/15 flex items-center justify-between text-xs text-cream-200/90">
+            <span>Prefer guest checkout?</span>
+            <Link to="/track-order" className="font-semibold text-sf-gold-400 underline hover:text-cream-50">
+              Track Guest Order →
+            </Link>
+          </div>
+        </aside>
+
+        {/* Right Primary Credential Panel */}
+        <div className="lg:col-span-7 mx-auto w-full max-w-lg lg:max-w-none rounded-md border border-cream-300 bg-cream-50 p-6 sm:p-8 shadow-sf-card space-y-6">
+          <div className="text-center space-y-2">
+            <p className="text-xs font-medium uppercase tracking-[0.25em] text-sf-gold-700">
+              Vespera Account
             </p>
-          </form>
-        )}
+            <h1 className="font-serif text-3xl sm:text-4xl font-medium text-sf-ink-900">
+              {mode === 'signup'
+                ? 'Create Account'
+                : mode === 'otp'
+                  ? 'Sign In with Email Code'
+                  : 'Welcome Back'}
+            </h1>
+            <p className="text-sm text-sf-ink-600">
+              {mode === 'signup'
+                ? 'Save Indian delivery addresses, sync your wishlist, and track orders cleanly.'
+                : 'Access your saved addresses, wishlist, and Vespera order history.'}
+            </p>
+          </div>
 
-        {mode === 'otp' &&
-          (!otpSent ? (
-            <form onSubmit={handleSendOtp} className="space-y-4" noValidate>
+          {/* Mode Switcher */}
+          <div
+            role="tablist"
+            aria-label="Account authentication method"
+            className="grid grid-cols-3 rounded-pill border border-cream-300 bg-cream-100 p-1 text-xs font-medium"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signin'}
+              onClick={() => switchMode('signin')}
+              className={`rounded-pill py-2 transition-colors ${
+                mode === 'signin'
+                  ? 'bg-forest-800 text-cream-50'
+                  : 'text-sf-ink-600 hover:text-sf-ink-900'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              onClick={() => switchMode('signup')}
+              className={`rounded-pill py-2 transition-colors ${
+                mode === 'signup'
+                  ? 'bg-forest-800 text-cream-50'
+                  : 'text-sf-ink-600 hover:text-sf-ink-900'
+              }`}
+            >
+              Sign Up
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'otp'}
+              onClick={() => switchMode('otp')}
+              className={`rounded-pill py-2 transition-colors ${
+                mode === 'otp'
+                  ? 'bg-forest-800 text-cream-50'
+                  : 'text-sf-ink-600 hover:text-sf-ink-900'
+              }`}
+            >
+              Email OTP
+            </button>
+          </div>
+
+          {infoMessage && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-sm border border-semantic-success/40 bg-white p-3.5 text-xs text-semantic-success"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
+          {mode === 'signin' && (
+            <form onSubmit={handlePasswordSignIn} className="space-y-4" noValidate>
               <div className="space-y-1.5">
-                <label
-                  htmlFor="customer-email"
-                  className="block text-sm font-medium text-sf-ink-900"
-                >
+                <label htmlFor="signin-email" className="block text-sm font-medium text-sf-ink-900">
                   Email Address
                 </label>
                 <div className="relative">
@@ -752,18 +634,256 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
                     aria-hidden="true"
                   />
                   <input
-                    id="customer-email"
+                    id="signin-email"
                     type="email"
                     autoComplete="email"
                     required
                     placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 placeholder:text-sf-ink-400 focus:border-forest-800 focus:outline-none"
+                    className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
+                </div>
+                {emailTypo && (
+                  <p className="text-xs text-semantic-warning">
+                    Did you mean <strong>{emailTypo}</strong>?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setEmail(emailTypo)}
+                      className="font-semibold underline text-forest-800"
+                    >
+                      Fix email
+                    </button>
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="signin-password" className="block text-sm font-medium text-sf-ink-900">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(true);
+                      setForgotSent(false);
+                      setForgotError(null);
+                    }}
+                    className="text-xs font-medium text-forest-800 underline hover:text-forest-900"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signin-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyUp={handleKeyCapsLock}
+                    className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-11 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((s) => !s)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <CapsLockNotice active={capsLockOn} />
+              </div>
+
+              {error && (
+                <div role="alert" className="space-y-1 text-xs text-semantic-error">
+                  <p>{error}</p>
+                  {/invalid login credentials/i.test(error) && (
+                    <p className="text-sf-ink-600">
+                      Double-check your email spelling &amp; password, or try{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('otp')}
+                        className="font-semibold underline text-forest-800"
+                      >
+                        Email OTP
+                      </button>{' '}
+                      if your account uses passwordless verification.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
+                <span>Sign In</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </StoreButton>
+
+              <p className="text-center text-xs text-sf-ink-600">
+                New to Vespera?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('signup')}
+                  className="font-semibold text-forest-800 underline"
+                >
+                  Create an account
+                </button>
+              </p>
+            </form>
+          )}
+
+          {mode === 'signup' && (
+            <form onSubmit={handleSignUp} className="space-y-4" noValidate>
+              <div className="space-y-1.5">
+                <label htmlFor="signup-name" className="block text-sm font-medium text-sf-ink-900">
+                  Full Name *
+                </label>
+                <div className="relative">
+                  <User
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signup-name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    placeholder="Aarav Mehta"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
                   />
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <label htmlFor="signup-email" className="block text-sm font-medium text-sf-ink-900">
+                  Email Address *
+                </label>
+                <div className="relative">
+                  <Mail
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signup-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
+                </div>
+                {emailTypo && (
+                  <p className="text-xs text-semantic-warning">
+                    Did you mean <strong>{emailTypo}</strong>?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setEmail(emailTypo)}
+                      className="font-semibold underline text-forest-800"
+                    >
+                      Fix email
+                    </button>
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="signup-phone" className="block text-sm font-medium text-sf-ink-900">
+                  Mobile Number (+91, Optional)
+                </label>
+                <div className="relative">
+                  <Phone
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="signup-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder="+91 9876543210"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="signup-pass" className="block text-sm font-medium text-sf-ink-900">
+                    Password *
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="signup-pass"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      placeholder="Min 8 chars"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onKeyUp={handleKeyCapsLock}
+                      className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-3 pr-10 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="signup-pass-confirm"
+                    className="block text-sm font-medium text-sf-ink-900"
+                  >
+                    Confirm *
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="signup-pass-confirm"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      placeholder="Repeat password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="h-[48px] w-full rounded-sm border border-cream-300 bg-white pl-3 pr-10 text-sm text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      onClick={() => setShowConfirmPassword((s) => !s)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <CapsLockNotice active={capsLockOn} />
+              <PasswordStrengthMeter password={password} minLength={8} />
+              <ConfirmPasswordMatchBadge password={password} confirmPassword={confirmPassword} />
+
               {error && (
                 <p role="alert" className="text-xs text-semantic-error">
                   {error}
@@ -771,103 +891,168 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
               )}
 
               <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
-                <span>Send Verification Code</span>
+                <span>Create Account</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </StoreButton>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
-              <p className="text-sm text-sf-ink-600">
-                We sent a verification code to{' '}
-                <strong className="text-sf-ink-900">{email}</strong>.
-              </p>
-              <div className="space-y-1.5">
-                <label htmlFor="customer-otp" className="block text-sm font-medium text-sf-ink-900">
-                  6-Digit Code
-                </label>
-                <input
-                  id="customer-otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  placeholder="123456"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className="h-[52px] w-full rounded-sm border border-cream-300 bg-white px-4 text-base tracking-[0.2em] text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-              </div>
 
-              {error && (
-                <p role="alert" className="text-xs text-semantic-error">
-                  {error}
+              <p className="text-center text-xs text-sf-ink-600">
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="font-semibold text-forest-800 underline"
+                >
+                  Sign in
+                </button>
+              </p>
+            </form>
+          )}
+
+          {mode === 'otp' &&
+            (!otpSent ? (
+              <form onSubmit={handleSendOtp} className="space-y-4" noValidate>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="customer-email"
+                    className="block text-sm font-medium text-sf-ink-900"
+                  >
+                    Email Address
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="customer-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 placeholder:text-sf-ink-400 focus:border-forest-800 focus:outline-none"
+                    />
+                  </div>
+                  {emailTypo && (
+                    <p className="text-xs text-semantic-warning">
+                      Did you mean <strong>{emailTypo}</strong>?{' '}
+                      <button
+                        type="button"
+                        onClick={() => setEmail(emailTypo)}
+                        className="font-semibold underline text-forest-800"
+                      >
+                        Fix email
+                      </button>
+                    </p>
+                  )}
+                </div>
+
+                {error && (
+                  <p role="alert" className="text-xs text-semantic-error">
+                    {error}
+                  </p>
+                )}
+
+                <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
+                  <span>Send Verification Code</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </StoreButton>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
+                <p className="text-sm text-sf-ink-600">
+                  We sent a verification code to{' '}
+                  <strong className="text-sf-ink-900">{email}</strong>.
                 </p>
-              )}
+                <div className="space-y-1.5">
+                  <label htmlFor="customer-otp" className="block text-sm font-medium text-sf-ink-900">
+                    6-Digit Code
+                  </label>
+                  <input
+                    id="customer-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    placeholder="123456"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    className="h-[52px] w-full rounded-sm border border-cream-300 bg-white px-4 text-base tracking-[0.2em] text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
+                </div>
 
-              <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
-                Verify &amp; Continue
-              </StoreButton>
-              <div className="flex items-center justify-between text-xs text-sf-ink-600">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpSent(false);
-                    setOtp('');
-                    setError(null);
-                  }}
-                  className="underline hover:text-forest-800"
-                >
-                  Use a different email
-                </button>
-                <button
-                  type="button"
-                  disabled={cooldown > 0 || submitting}
-                  onClick={handleSendOtp}
-                  className="underline hover:text-forest-800 disabled:opacity-50"
-                >
-                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-                </button>
+                {error && (
+                  <p role="alert" className="text-xs text-semantic-error">
+                    {error}
+                  </p>
+                )}
+
+                <StoreButton type="submit" variant="primary" fullWidth loading={submitting}>
+                  Verify &amp; Continue
+                </StoreButton>
+                <div className="flex items-center justify-between text-xs text-sf-ink-600">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpSent(false);
+                      setOtp('');
+                      setError(null);
+                    }}
+                    className="underline hover:text-forest-800"
+                  >
+                    Use a different email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cooldown > 0 || submitting}
+                    onClick={handleSendOtp}
+                    className="underline hover:text-forest-800 disabled:opacity-50"
+                  >
+                    {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                  </button>
+                </div>
+              </form>
+            ))}
+
+          <div className="border-t border-cream-300 pt-4 space-y-2 text-xs text-sf-ink-600">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setForgotEmailHelpOpen((open) => !open)}
+                className="font-medium text-forest-800 underline hover:text-forest-900"
+              >
+                Forgot which email you used?
+              </button>
+              <Link
+                to="/staff/login"
+                className="font-medium text-forest-800 underline hover:text-forest-900"
+              >
+                Staff Portal Sign In →
+              </Link>
+            </div>
+            {forgotEmailHelpOpen && (
+              <div className="rounded-sm border border-cream-300 bg-white p-3 space-y-1 text-xs text-sf-ink-600">
+                <p>
+                  Check your inbox for a previous <strong>Vespera</strong> order confirmation or
+                  verification code email to find your registered address.
+                </p>
+                <p>
+                  You can also check out anytime without signing in, or track any order with your
+                  order number at <strong>/track-order</strong>.
+                </p>
               </div>
-            </form>
-          ))}
-
-        <div className="border-t border-cream-300 pt-4 space-y-2 text-xs text-sf-ink-600">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setForgotEmailHelpOpen((open) => !open)}
-              className="font-medium text-forest-800 underline hover:text-forest-900"
-            >
-              Forgot which email you used?
-            </button>
-            <Link
-              to="/staff/login"
-              className="font-medium text-forest-800 underline hover:text-forest-900"
-            >
-              Staff Portal Sign In →
-            </Link>
+            )}
           </div>
-          {forgotEmailHelpOpen && (
-            <div className="rounded-sm border border-cream-300 bg-white p-3 space-y-1 text-xs text-sf-ink-700">
-              <p>
-                Check your inbox for a previous <strong>Vespera</strong> order confirmation or
-                verification code email to find your registered address.
-              </p>
-              <p>
-                You can also check out anytime without signing in, or track any order with your
-                order number at <strong>/track-order</strong>.
-              </p>
+
+          {/* Phone OTP stays disabled behind feature adapter per D-008 */}
+          {!phoneOtpEnabled && (
+            <div className="border-t border-cream-300 pt-4 flex items-start gap-2.5 text-xs text-sf-ink-600">
+              <Smartphone className="h-4 w-4 shrink-0 text-sf-ink-400 mt-0.5" aria-hidden="true" />
+              <span>Phone OTP sign-in is disabled for launch; use Email &amp; Password or Email OTP.</span>
             </div>
           )}
         </div>
-
-        {/* Phone OTP stays disabled behind feature adapter per D-008 */}
-        {!phoneOtpEnabled && (
-          <div className="border-t border-cream-300 pt-4 flex items-start gap-2.5 text-xs text-sf-ink-600">
-            <Smartphone className="h-4 w-4 shrink-0 text-sf-ink-400 mt-0.5" aria-hidden="true" />
-            <span>Phone OTP sign-in is disabled for launch; use Email &amp; Password or Email OTP.</span>
-          </div>
-        )}
       </div>
     </section>
   );

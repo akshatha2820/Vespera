@@ -94,3 +94,82 @@
   --sf-shadow-card: 0 8px 24px rgba(43, 38, 31, 0.06);
   --sf-shadow-card-hover: 0 16px 40px rgba(43, 38, 31, 0.12);
 }
+
+:root[data-theme='dark'] {
+  /* Admin & Staff Console — Nocturnal Atelier Dark Palette */
+  --color-ivory: #12100E;
+  --color-ivory-secondary: #1B1815;
+  --color-champagne: #2F2821;
+  --color-sand: #44392F;
+  --color-taupe: #A89681;
+  --color-gold: #D1A964;
+  --color-gold-light: #E2BE7E;
+  --color-gold-deep: #B58A4A;
+  --color-espresso: #E6D6C3;
+  --color-espresso-deep: #0D0B09;
+  --color-espresso-hover: #F2E6D8;
+  --color-ink: #F5EDE2;
+  --color-ink-muted: #BEB09E;
+  --color-white: #191613;
+
+  --color-success: #64A06E;
+  --color-warning: #DF9E42;
+  --color-error: #E06B61;
+  --color-info: #6CA0B8;
+
+  /* Storefront — Deep Forest Obsidian Dark Palette */
+  --sf-cream-50: #1A1D18;
+  --sf-cream-50-rgb: 26 29 24;
+  --sf-cream-100: #111310;
+  --sf-cream-100-rgb: 17 19 16;
+  --sf-cream-200: #22261F;
+  --sf-cream-200-rgb: 34 38 31;
+  --sf-cream-300: #33392F;
+  --sf-cream-300-rgb: 51 57 47;
+  --sf-forest-900: #EBF1E6;
+  --sf-forest-900-rgb: 235 241 230;
+  --sf-forest-800: #355230;
+  --sf-forest-800-rgb: 53 82 48;
+  --sf-forest-600: #4A6F43;
+  --sf-forest-600-rgb: 74 111 67;
+  --sf-forest-400: #90A876;
+  --sf-forest-400-rgb: 144 168 118;
+  --sf-gold-500: #D4AF6A;
+  --sf-gold-500-rgb: 212 175 106;
+  --sf-gold-400: #E5C588;
+  --sf-gold-400-rgb: 229 197 136;
+  --sf-gold-700: #DFB970;
+  --sf-gold-700-rgb: 223 185 112;
+  --sf-blush-300: #6E4A47;
+  --sf-blush-300-rgb: 110 74 71;
+  --sf-blush-500: #C87B76;
+  --sf-blush-500-rgb: 200 123 118;
+  --sf-ink-900: #F4EDE0;
+  --sf-ink-900-rgb: 244 237 224;
+  --sf-ink-600: #C7BDA9;
+  --sf-ink-600-rgb: 199 189 169;
+  --sf-ink-400: #938978;
+  --sf-ink-400-rgb: 147 137 120;
+
+  --sf-tile-floral: #4A3832;
+  --sf-tile-floral-rgb: 74 56 50;
+  --sf-tile-woody: #483A2D;
+  --sf-tile-woody-rgb: 72 58 45;
+  --sf-tile-amber: #4A3929;
+  --sf-tile-amber-rgb: 74 57 41;
+  --sf-tile-fresh: #3B3D24;
+  --sf-tile-fresh-rgb: 59 61 36;
+
+  --sf-success: #66A36E;
+  --sf-warning: #DF9E42;
+  --sf-error: #E06B61;
+  --sf-info: #6CA0B8;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.65);
+  --shadow-glow-gold: 0 0 0 3px rgba(212, 175, 106, 0.32);
+  --sf-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.4);
+  --sf-shadow-card-hover: 0 16px 44px rgba(0, 0, 0, 0.58);
+}

@@ -6,13 +6,13 @@
 - `package.json`, `vite.config.js`, `vercel.json`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
 - `src/App.jsx`, `src/AdminRoutes.jsx`, `src/main.jsx`, `src/index.css`, `src/styles/tokens.css`, `src/styles/tokens.js`
 - `src/lib/`: `appUrl.js`, `supabase.js`, `rbac.js`, `queryCache.js`, `schemas.js`, `paymentAdapter.js`
-- `src/utils/`: `format.js`, `price.js`, `gst.js`, `validation.js`, `indianStates.js`, `search.js`
-- `src/context/`: `AuthContext.jsx`, `StoreConfigContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `ToastContext.jsx`
-- `src/hooks/`: `useAuth.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`, `useOnlinePaymentFlow.js`
-- `src/components/auth/`: `ProtectedRoute.jsx`, `CustomerProtectedRoute.jsx`
+- `src/utils/`: `format.js`, `price.js`, `gst.js`, `validation.js`, `indianStates.js`, `search.js`, `passwordStrength.js`
+- `src/context/`: `AuthContext.jsx`, `ThemeContext.jsx`, `StoreConfigContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `ToastContext.jsx`
+- `src/hooks/`: `useAuth.js`, `useTheme.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`, `useOnlinePaymentFlow.js`
+- `src/components/auth/`: `ProtectedRoute.jsx`, `CustomerProtectedRoute.jsx`, `PasswordStrengthMeter.jsx`
 - `src/components/layout/`: `AdminLayout.jsx`, `StaffLayout.jsx`
 - `src/components/storefront/`: `ArchFrame.jsx`, `WaveEdge.jsx`, `StoreButton.jsx`, `SectionHeader.jsx`, `RouteMeta.jsx`, `ScrollToTop.jsx`, `ErrorBoundary.jsx`, `StoreLayout.jsx`, `ProductCard.jsx`, `SearchOverlay.jsx`, `MiniCartDrawer.jsx`, `OnlinePaymentStatusPanel.jsx`
-- `src/components/ui/`: `Badge.jsx`, `statusTone.js`, `Button.jsx`, `Card.jsx`, `DataTable.jsx`, `FormFields.jsx`, `Modal.jsx`, `PageHeader.jsx`, `index.js`
+- `src/components/ui/`: `Badge.jsx`, `statusTone.js`, `Button.jsx`, `Card.jsx`, `DataTable.jsx`, `FormFields.jsx`, `Modal.jsx`, `PageHeader.jsx`, `ThemeToggle.jsx`, `index.js`
 - `src/services/`: `storefrontService.js`, `catalogueService.js`, `operationsService.js`, `commerceService.js`, `paymentsService.js`, `staffService.js`
 - `src/pages/`: `AuthCallbackPage.jsx`, `LoginPage.jsx`, `NotFoundPage.jsx`
 - `src/pages/storefront/`: `HomePage.jsx`, `CollectionPage.jsx`, `ProductDetailPage.jsx`, `CartPage.jsx`, `WishlistPage.jsx`, `CheckoutPage.jsx`, `OrderConfirmationPage.jsx`, `TrackOrderPage.jsx`, `CustomerSignInPage.jsx`, `AccountPages.jsx`, `AccountAddressesPage.jsx`, `AccountOrdersPage.jsx`, `AccountOrderDetailPage.jsx`, `AccountReviewsPage.jsx`, `StorePlaceholderPages.jsx`
@@ -20,4 +20,4 @@
 - `src/components/admin/`: `StaffLifecycleModals.jsx`, `PaymentModals.jsx`
 - `src/pages/staff/`: `StaffPortalPages.jsx`, `StaffDashboardPage.jsx`, `StaffProfilePage.jsx`, `StaffNotificationsPage.jsx`, `StaffOrdersPage.jsx`, `StaffInventoryPage.jsx`, `StaffProductsPage.jsx`, `StaffCustomersPage.jsx`, `StaffSupportTicketsPage.jsx`, `StaffTasksPage.jsx`, `StaffActivityPage.jsx`, `StaffReportsPage.jsx`
 - `supabase/functions/`: `_shared/edgeUtils.ts`, `manage-staff/index.ts`, `create-payment/index.ts`, `verify-payment/index.ts`, `razorpay-webhook/index.ts`, `reconcile-payments/index.ts`, `refund-payment/index.ts`
-- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `phase5_p3_gst_engine.test.jsx`, `phase5_p4_razorpay_backend.test.js`, `phase5_p5_customer_razorpay.test.jsx`, `phase5_p6_admin_payments.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`
+- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `theme_and_auth_ux.test.jsx`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `phase5_p3_gst_engine.test.jsx`, `phase5_p4_razorpay_backend.test.js`, `phase5_p5_customer_razorpay.test.jsx`, `phase5_p6_admin_payments.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`
