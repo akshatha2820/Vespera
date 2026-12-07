@@ -13,9 +13,12 @@ export function LoginPage() {
     loading,
     isConfigured,
     sessionError,
+    passwordRecoveryPending = false,
     signInWithPassword,
     sendEmailOtp,
     verifyEmailOtp,
+    requestPasswordReset,
+    completePasswordRecovery,
   } = useAuth();
   const location = useLocation();
   const redirectTarget = location.state?.from ?? '/admin';
@@ -27,10 +30,64 @@ export function LoginPage() {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotEmailHelpOpen, setForgotEmailHelpOpen] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoveryDone, setRecoveryDone] = useState(false);
 
-  if (!loading && user && isStaff) {
+  if (!loading && user && isStaff && !passwordRecoveryPending) {
     const canEnterAdmin = isMasterAdmin || can('panel_admin', 'view');
     return <Navigate to={canEnterAdmin ? redirectTarget : '/staff'} replace />;
+  }
+
+  async function handleForgotSubmit(e) {
+    e.preventDefault();
+    setError(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter your registered admin email address.');
+      return;
+    }
+    if (typeof requestPasswordReset !== 'function') {
+      setError('Password recovery is unavailable.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await requestPasswordReset(email, '/login');
+      setForgotSent(true);
+    } catch (err) {
+      setError(err?.message || 'Unable to send reset email.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRecoveryComplete(e) {
+    e.preventDefault();
+    setError(null);
+    if (recoveryPassword.length < 10) {
+      setError('Admin password must be at least 10 characters.');
+      return;
+    }
+    if (recoveryPassword !== recoveryConfirm) {
+      setError('Passwords do not match.');
+      return;
+    }
+    if (typeof completePasswordRecovery !== 'function') {
+      setError('Password update is unavailable.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await completePasswordRecovery(recoveryPassword, { isStaffFlow: true });
+      setRecoveryDone(true);
+    } catch (err) {
+      setError(err?.message || 'Unable to update admin password.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handlePasswordSubmit(e) {
@@ -112,114 +169,230 @@ export function LoginPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 rounded-sm bg-ivory-secondary p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('password');
-                setError(null);
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xs py-2 text-xs font-medium transition-colors ${
-                mode === 'password' ? 'bg-espresso text-ivory' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Password
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('otp');
-                setOtpSent(false);
-                setError(null);
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xs py-2 text-xs font-medium transition-colors ${
-                mode === 'otp' ? 'bg-espresso text-ivory' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              Email OTP
-            </button>
-          </div>
-
-          {mode === 'password' ? (
-            <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
+          {passwordRecoveryPending && !recoveryDone ? (
+            <form onSubmit={handleRecoveryComplete} className="space-y-4" noValidate>
+              <div className="space-y-1">
+                <h2 className="font-serif text-xl font-semibold text-ink">Set New Admin Password</h2>
+                <p className="text-xs text-ink-muted">
+                  Minimum 10 characters including uppercase, lowercase, and a number.
+                </p>
+              </div>
               <Input
-                label="Admin Email"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="admin@vesperascent.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <Input
-                label="Password"
+                label="New Password"
                 type="password"
                 required
-                autoComplete="current-password"
-                placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                error={error ?? undefined}
+                autoComplete="new-password"
+                placeholder="Min 10 chars with uppercase, lowercase, number"
+                value={recoveryPassword}
+                onChange={(e) => setRecoveryPassword(e.target.value)}
               />
-              <Button type="submit" variant="primary" fullWidth loading={submitting}>
-                Sign In to Admin
-              </Button>
-            </form>
-          ) : !otpSent ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
               <Input
-                label="Staff Email"
-                type="email"
+                label="Confirm New Password"
+                type="password"
                 required
-                autoComplete="email"
-                placeholder="admin@vesperascent.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="new-password"
+                placeholder="Repeat new password"
+                value={recoveryConfirm}
+                onChange={(e) => setRecoveryConfirm(e.target.value)}
                 error={error ?? undefined}
               />
               <Button type="submit" variant="primary" fullWidth loading={submitting}>
-                Send One-Time Code
+                Update Admin Password
               </Button>
             </form>
+          ) : forgotMode ? (
+            forgotSent ? (
+              <div className="space-y-4 text-center">
+                <p className="rounded-sm border border-champagne bg-ivory-secondary p-3 text-xs text-ink">
+                  If <strong>{email}</strong> matches an admin account, a password reset link has
+                  been sent.
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  fullWidth
+                  onClick={() => {
+                    setForgotMode(false);
+                    setForgotSent(false);
+                    setError(null);
+                  }}
+                >
+                  Back to Admin Sign In
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="space-y-4" noValidate>
+                <p className="text-xs text-ink-muted">
+                  Enter your registered admin or staff email to receive a password reset link.
+                </p>
+                <Input
+                  label="Admin Email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="admin@vesperascent.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  error={error ?? undefined}
+                />
+                <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                  Send Reset Link
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  fullWidth
+                  onClick={() => {
+                    setForgotMode(false);
+                    setError(null);
+                  }}
+                >
+                  Back to Sign In
+                </Button>
+              </form>
+            )
           ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
-              <p className="text-xs text-ink-muted">
-                Enter the verification code sent to <strong className="text-ink">{email}</strong>.
-              </p>
-              <Input
-                label="Verification Code"
-                type="text"
-                inputMode="numeric"
-                required
-                placeholder="6-digit code"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                error={error ?? undefined}
-              />
-              <Button type="submit" variant="primary" fullWidth loading={submitting}>
-                Verify &amp; Enter Admin
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                fullWidth
-                onClick={() => {
-                  setOtpSent(false);
-                  setOtp('');
-                  setError(null);
-                }}
-              >
-                Use a different email
-              </Button>
-            </form>
+            <>
+              <div className="grid grid-cols-2 gap-2 rounded-sm bg-ivory-secondary p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('password');
+                    setError(null);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xs py-2 text-xs font-medium transition-colors ${
+                    mode === 'password' ? 'bg-espresso text-ivory' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('otp');
+                    setOtpSent(false);
+                    setError(null);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xs py-2 text-xs font-medium transition-colors ${
+                    mode === 'otp' ? 'bg-espresso text-ivory' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                  Email OTP
+                </button>
+              </div>
+
+              {mode === 'password' ? (
+                <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
+                  <Input
+                    label="Admin Email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="admin@vesperascent.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <div className="space-y-1.5">
+                    <Input
+                      label="Password"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      placeholder="Enter password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      error={error ?? undefined}
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForgotMode(true);
+                          setForgotSent(false);
+                          setError(null);
+                        }}
+                        className="text-xs font-medium text-ink underline hover:text-espresso"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  </div>
+                  <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                    Sign In to Admin
+                  </Button>
+                </form>
+              ) : !otpSent ? (
+                <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
+                  <Input
+                    label="Staff Email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="admin@vesperascent.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    error={error ?? undefined}
+                  />
+                  <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                    Send One-Time Code
+                  </Button>
+                </form>
+              ) : (
+                <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
+                  <p className="text-xs text-ink-muted">
+                    Enter the verification code sent to <strong className="text-ink">{email}</strong>.
+                  </p>
+                  <Input
+                    label="Verification Code"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="6-digit code"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    error={error ?? undefined}
+                  />
+                  <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                    Verify &amp; Enter Admin
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    fullWidth
+                    onClick={() => {
+                      setOtpSent(false);
+                      setOtp('');
+                      setError(null);
+                    }}
+                  >
+                    Use a different email
+                  </Button>
+                </form>
+              )}
+            </>
           )}
 
-          <p className="border-t border-champagne pt-3 text-center text-xs text-ink-muted">
-            Public administrator registration is disabled. New staff accounts are provisioned by
-            the Master Admin.
-          </p>
+          <div className="border-t border-champagne pt-3 space-y-2 text-center text-xs text-ink-muted">
+            <button
+              type="button"
+              onClick={() => setForgotEmailHelpOpen((open) => !open)}
+              className="font-medium text-ink underline hover:text-espresso"
+            >
+              Forgot your sign-in email?
+            </button>
+            {forgotEmailHelpOpen && (
+              <p className="rounded-sm border border-champagne bg-ivory-secondary p-2.5 text-left text-xs text-ink">
+                Check your inbox for Vespera admin invitations or OTP emails. Non-master staff can
+                ask the Master Admin to look up their work email in <strong>Admin → Staff</strong>.
+              </p>
+            )}
+            <p>
+              Public administrator registration is disabled. New staff accounts are provisioned by
+              the Master Admin.
+            </p>
+          </div>
         </div>
       </div>
     </main>

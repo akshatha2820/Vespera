@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Lock, MapPin, ShieldCheck, Truck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lock, MapPin, ShieldCheck, Tag, Truck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCart } from '@/hooks/useCart';
 import { useStoreConfig } from '@/hooks/useStoreConfig';
@@ -62,10 +62,12 @@ export function CheckoutPage() {
   const [orderNotes, setOrderNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [promoInput, setPromoInput] = useState(couponCode || '');
+  const [promoOpen, setPromoOpen] = useState(Boolean(couponCode));
 
   const [quote, setQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState(null);
+  const [formError, setFormError] = useState(null);
   const [placing, setPlacing] = useState(false);
   const [idempotencyKey] = useState(() => makeIdempotencyKey());
 
@@ -157,13 +159,19 @@ export function CheckoutPage() {
     [items],
   );
 
+  function failCheckout(message) {
+    setFormError(message);
+    pushToast(message, 'error');
+  }
+
   async function handlePlaceOrder(e) {
     e.preventDefault();
     if (items.length === 0) return;
+    setFormError(null);
 
     const parsedEmail = EmailSchema.safeParse(email);
     if (!parsedEmail.success) {
-      pushToast(parsedEmail.error.issues[0]?.message || 'Enter a valid email.', 'error');
+      failCheckout(parsedEmail.error.issues[0]?.message || 'Enter a valid email.');
       return;
     }
 
@@ -177,13 +185,13 @@ export function CheckoutPage() {
       pincode,
     });
     if (!parsedShipping.success) {
-      pushToast(parsedShipping.error.issues[0]?.message || 'Check delivery address fields.', 'error');
+      failCheckout(parsedShipping.error.issues[0]?.message || 'Check delivery address fields.');
       return;
     }
 
     const parsedGstin = OptionalGstinSchema.safeParse(gstin);
     if (!parsedGstin.success) {
-      pushToast(parsedGstin.error.issues[0]?.message || 'Invalid GSTIN format.', 'error');
+      failCheckout(parsedGstin.error.issues[0]?.message || 'Invalid GSTIN format.');
       return;
     }
 
@@ -198,14 +206,19 @@ export function CheckoutPage() {
         pincode: billingPincode,
       });
       if (!parsedBilling.success) {
-        pushToast(parsedBilling.error.issues[0]?.message || 'Check billing address fields.', 'error');
+        failCheckout(parsedBilling.error.issues[0]?.message || 'Check billing address fields.');
         return;
       }
       billingPayload = parsedBilling.data;
     }
 
     if (paymentMethod !== 'cod') {
-      pushToast('Please select Cash on Delivery. Online payment is not yet active.', 'error');
+      failCheckout('Please select Cash on Delivery. Online payment is not yet active.');
+      return;
+    }
+
+    if (!codAllowed) {
+      failCheckout('Cash on Delivery is currently disabled in Store Shipping Settings.');
       return;
     }
 
@@ -248,7 +261,7 @@ export function CheckoutPage() {
       clearCart();
       navigate(`/order-confirmed/${encodeURIComponent(res.order_number)}`, { state: receipt });
     } catch (err) {
-      pushToast(err.message || 'Unable to place order. Please review your summary.', 'error');
+      failCheckout(err.message || 'Unable to place order. Please review your summary.');
       // Refresh quote cleanly in case stock/prices changed
       try {
         const latest = await calculateStorefrontQuote({
@@ -630,35 +643,66 @@ export function CheckoutPage() {
             })}
           </ul>
 
-          {/* Inline Coupon Code */}
-          <div className="flex gap-2 border-t border-cream-300 pt-4">
-            <input
-              type="text"
-              aria-label="Promo code"
-              placeholder="Promo code"
-              value={promoInput}
-              onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-              className="h-10 flex-1 rounded-pill border border-cream-300 bg-white px-4 text-xs uppercase tracking-wider"
-            />
-            <button
-              type="button"
-              onClick={() => setCouponCode(promoInput.trim().toUpperCase())}
-              className="h-10 rounded-pill border border-forest-800 px-4 text-xs font-semibold text-forest-800 hover:bg-forest-800 hover:text-cream-50"
-            >
-              Apply
-            </button>
-          </div>
+          {/* Optional Inline Coupon Code */}
+          <div className="border-t border-cream-300 pt-4 space-y-2.5">
+            {!promoOpen && !couponCode ? (
+              <button
+                type="button"
+                onClick={() => setPromoOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-forest-800 hover:underline"
+              >
+                <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Have a promo code? (Optional)</span>
+              </button>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  aria-label="Promo code"
+                  placeholder="Promo code (optional)"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  className="h-10 flex-1 rounded-pill border border-cream-300 bg-white px-4 text-xs uppercase tracking-wider"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCouponCode(promoInput.trim().toUpperCase())}
+                  className="h-10 rounded-pill border border-forest-800 px-4 text-xs font-semibold text-forest-800 hover:bg-forest-800 hover:text-cream-50"
+                >
+                  Apply
+                </button>
+                {(couponCode || promoInput) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromoInput('');
+                      setCouponCode('');
+                      setPromoOpen(false);
+                    }}
+                    className="h-10 rounded-pill px-2.5 text-xs text-sf-ink-600 hover:text-semantic-error"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
 
-          {quote?.coupon_code && (
-            <p
-              className={`flex items-center gap-1.5 text-xs ${
-                quote.coupon_valid ? 'text-semantic-success' : 'text-semantic-error'
-              }`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span>{quote.coupon_message}</span>
-            </p>
-          )}
+            {quote?.coupon_message && (
+              <p
+                role="status"
+                className={`flex items-center gap-1.5 text-xs ${
+                  quote.coupon_valid ? 'text-semantic-success' : 'text-semantic-error'
+                }`}
+              >
+                {quote.coupon_valid ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{quote.coupon_message}</span>
+              </p>
+            )}
+          </div>
 
           {/* Totals */}
           <dl className="space-y-2 border-t border-cream-300 pt-4 text-sm">
@@ -722,6 +766,39 @@ export function CheckoutPage() {
             <p className="flex items-center gap-1.5 text-xs text-sf-ink-600">
               <Truck className="h-4 w-4 text-forest-800 shrink-0" aria-hidden="true" />
               <span>{store.dispatch_time_text}</span>
+            </p>
+          )}
+
+          {!codAllowed && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Cash on Delivery is currently disabled in Store Shipping Settings. Enable COD in
+                Admin → Shipping to accept orders.
+              </span>
+            </p>
+          )}
+
+          {quoteError && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{quoteError}</span>
+            </p>
+          )}
+
+          {formError && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{formError}</span>
             </p>
           )}
 

@@ -15,6 +15,7 @@ export function CartPage() {
   const { items, couponCode, setCouponCode, updateQuantity, removeItem } = useCart();
 
   const [promoInput, setPromoInput] = useState(couponCode || '');
+  const [promoOpen, setPromoOpen] = useState(Boolean(couponCode));
   const [offers, setOffers] = useState([]);
   const [offersOpen, setOffersOpen] = useState(false);
   const [quote, setQuote] = useState(null);
@@ -200,7 +201,7 @@ export function CartPage() {
                             {item.product_name}
                           </Link>
                           <p className="text-xs text-sf-ink-600 mt-0.5">{item.variant_name}</p>
-                          {line && !line.stock_ok && (
+                          {line && line.available === false && (
                             <p className="mt-1.5 text-xs font-medium text-semantic-error">
                               Insufficient stock: only {line.available_stock} unit(s) remaining.
                             </p>
@@ -261,12 +262,26 @@ export function CartPage() {
           <aside className="lg:col-span-5 space-y-5 rounded-md border border-cream-300 bg-cream-50 p-6">
             <h2 className="font-serif text-2xl font-medium text-sf-ink-900">Order Summary</h2>
 
-            {/* Promo Code Form */}
+            {/* Optional Promo Code Form */}
             <form onSubmit={handleApplyCoupon} className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="cart-coupon-input" className="text-xs font-semibold uppercase tracking-wider text-sf-ink-600">
-                  Promo Code
-                </label>
+              <div className="flex items-center justify-between gap-2">
+                {offers.length === 0 && !promoOpen && !couponCode ? (
+                  <button
+                    type="button"
+                    onClick={() => setPromoOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-forest-800 hover:underline"
+                  >
+                    <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Have a promo code? (Optional)</span>
+                  </button>
+                ) : (
+                  <label
+                    htmlFor="cart-coupon-input"
+                    className="text-xs font-semibold uppercase tracking-wider text-sf-ink-600"
+                  >
+                    Promo Code <span className="font-normal normal-case text-sf-ink-400">(Optional)</span>
+                  </label>
+                )}
                 {offers.length > 0 && (
                   <button
                     type="button"
@@ -279,36 +294,38 @@ export function CartPage() {
                 )}
               </div>
 
-              <div className="flex gap-2">
-                <input
-                  id="cart-coupon-input"
-                  type="text"
-                  placeholder="Enter code (e.g. WELCOME10)"
-                  value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                  className="h-11 flex-1 rounded-pill border border-cream-300 bg-white px-4 text-sm uppercase tracking-wider text-sf-ink-900 focus:border-forest-800 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="h-11 rounded-pill border border-forest-800 px-5 text-xs font-semibold text-forest-800 hover:bg-forest-800 hover:text-cream-50 transition-colors"
-                >
-                  Apply
-                </button>
-                {couponCode && (
+              {(promoOpen || offers.length > 0 || Boolean(couponCode)) && (
+                <div className="flex gap-2">
+                  <input
+                    id="cart-coupon-input"
+                    type="text"
+                    placeholder="Enter code (optional)"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    className="h-11 flex-1 rounded-pill border border-cream-300 bg-white px-4 text-sm uppercase tracking-wider text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                  />
                   <button
-                    type="button"
-                    onClick={() => {
-                      setPromoInput('');
-                      setCouponCode('');
-                    }}
-                    className="h-11 rounded-pill px-3 text-xs text-sf-ink-600 hover:text-semantic-error"
+                    type="submit"
+                    className="h-11 rounded-pill border border-forest-800 px-5 text-xs font-semibold text-forest-800 hover:bg-forest-800 hover:text-cream-50 transition-colors"
                   >
-                    Clear
+                    Apply
                   </button>
-                )}
-              </div>
+                  {(couponCode || promoInput) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoInput('');
+                        setCouponCode('');
+                      }}
+                      className="h-11 rounded-pill px-3 text-xs text-sf-ink-600 hover:text-semantic-error"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
 
-              {quote?.coupon_code && (
+              {quote?.coupon_message && (
                 <p
                   role="status"
                   className={`flex items-center gap-1.5 text-xs ${

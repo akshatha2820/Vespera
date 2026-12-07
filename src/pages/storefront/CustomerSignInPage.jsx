@@ -28,11 +28,25 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     user,
     loading,
     phoneOtpEnabled,
+    passwordRecoveryPending = false,
     signInWithPassword,
     signUpWithPassword,
     sendCustomerEmailOtp,
     verifyEmailOtp,
+    requestPasswordReset,
+    completePasswordRecovery,
   } = useAuth();
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotError, setForgotError] = useState(null);
+  const [forgotEmailHelpOpen, setForgotEmailHelpOpen] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoveryShowPass, setRecoveryShowPass] = useState(false);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+  const [recoveryError, setRecoveryError] = useState(null);
+  const [recoveryDone, setRecoveryDone] = useState(false);
   const location = useLocation();
   const redirectTarget = location.state?.from ?? '/account';
 
@@ -62,8 +76,211 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  if (!loading && user) {
+  if (!loading && user && !passwordRecoveryPending) {
     return <Navigate to={redirectTarget} replace />;
+  }
+
+  const handleRecoveryRequest = async (e) => {
+    e.preventDefault();
+    setForgotError(null);
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setForgotError('Enter the email address associated with your account.');
+      return;
+    }
+    if (typeof requestPasswordReset !== 'function') {
+      setForgotError('Password recovery is unavailable right now.');
+      return;
+    }
+    setForgotLoading(true);
+    try {
+      await requestPasswordReset(email, '/sign-in');
+      setForgotSent(true);
+    } catch (err) {
+      setForgotError(err?.message || 'Unable to send reset link.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleRecoveryComplete = async (e) => {
+    e.preventDefault();
+    setRecoveryError(null);
+    if (recoveryPassword.length < 8) {
+      setRecoveryError('New password must be at least 8 characters.');
+      return;
+    }
+    if (recoveryPassword !== recoveryConfirm) {
+      setRecoveryError('Passwords do not match.');
+      return;
+    }
+    if (typeof completePasswordRecovery !== 'function') {
+      setRecoveryError('Password update is unavailable right now.');
+      return;
+    }
+    setRecoverySubmitting(true);
+    try {
+      await completePasswordRecovery(recoveryPassword, { isStaffFlow: false });
+      setRecoveryDone(true);
+    } catch (err) {
+      setRecoveryError(err?.message || 'Unable to save new password.');
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  };
+
+  if (passwordRecoveryPending && !recoveryDone) {
+    return (
+      <section className="mx-auto max-w-md px-5 py-12 md:py-16">
+        <div className="rounded-xl border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sm space-y-6">
+          <div className="text-center space-y-2">
+            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.18em] text-forest-700">
+              Account Recovery
+            </span>
+            <h1 className="font-display text-3xl text-sf-ink-900">Set New Password</h1>
+            <p className="text-sm text-sf-ink-600">
+              Choose a new password (minimum 8 characters) to continue into your account.
+            </p>
+          </div>
+          <form onSubmit={handleRecoveryComplete} className="space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <label htmlFor="recovery-pass" className="block text-sm font-medium text-sf-ink-900">
+                New Password
+              </label>
+              <div className="relative">
+                <Lock
+                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="recovery-pass"
+                  type={recoveryShowPass ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  placeholder="Min 8 characters"
+                  value={recoveryPassword}
+                  onChange={(e) => setRecoveryPassword(e.target.value)}
+                  className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-11 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label={recoveryShowPass ? 'Hide password' : 'Show password'}
+                  onClick={() => setRecoveryShowPass((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-full text-sf-ink-400 hover:text-sf-ink-900"
+                >
+                  {recoveryShowPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="recovery-confirm" className="block text-sm font-medium text-sf-ink-900">
+                Confirm New Password
+              </label>
+              <input
+                id="recovery-confirm"
+                type={recoveryShowPass ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                placeholder="Repeat new password"
+                value={recoveryConfirm}
+                onChange={(e) => setRecoveryConfirm(e.target.value)}
+                className="h-[52px] w-full rounded-sm border border-cream-300 bg-white px-4 text-base text-sf-ink-900 focus:border-forest-800 focus:outline-none"
+              />
+            </div>
+            {recoveryError && (
+              <p role="alert" className="text-xs text-semantic-error">
+                {recoveryError}
+              </p>
+            )}
+            <StoreButton type="submit" variant="primary" fullWidth loading={recoverySubmitting}>
+              <span>Update Password &amp; Continue</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </StoreButton>
+          </form>
+        </div>
+      </section>
+    );
+  }
+
+  if (forgotMode) {
+    return (
+      <section className="mx-auto max-w-md px-5 py-12 md:py-16">
+        <div className="rounded-xl border border-cream-300 bg-cream-50 p-7 md:p-8 shadow-sm space-y-6">
+          <div className="text-center space-y-2">
+            <span className="inline-block text-[11px] font-medium uppercase tracking-[0.18em] text-forest-700">
+              Vespera Account Help
+            </span>
+            <h1 className="font-display text-3xl text-sf-ink-900">Reset Your Password</h1>
+            <p className="text-sm text-sf-ink-600">
+              Enter your account email and we will send you a password reset link.
+            </p>
+          </div>
+          {forgotSent ? (
+            <div className="space-y-4 text-center">
+              <p className="rounded-md border border-forest-800/20 bg-cream-100 px-4 py-3 text-sm text-forest-900">
+                Reset link sent to <strong>{email}</strong>. Open the link in your email to choose
+                a new password.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(false);
+                  setForgotSent(false);
+                  setForgotError(null);
+                }}
+                className="text-xs font-semibold text-forest-800 underline"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleRecoveryRequest} className="space-y-4" noValidate>
+              <div className="space-y-1.5">
+                <label htmlFor="forgot-email" className="block text-sm font-medium text-sf-ink-900">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="h-[52px] w-full rounded-sm border border-cream-300 bg-white pl-11 pr-4 text-base text-sf-ink-900 placeholder:text-sf-ink-400 focus:border-forest-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+              {forgotError && (
+                <p role="alert" className="text-xs text-semantic-error">
+                  {forgotError}
+                </p>
+              )}
+              <StoreButton type="submit" variant="primary" fullWidth loading={forgotLoading}>
+                <span>Send Reset Link</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </StoreButton>
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setForgotError(null);
+                  }}
+                  className="text-xs font-medium text-forest-800 underline"
+                >
+                  Back to Sign In
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
+    );
   }
 
   function switchMode(next) {
@@ -301,9 +518,22 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="signin-password" className="block text-sm font-medium text-sf-ink-900">
-                Password
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="signin-password" className="block text-sm font-medium text-sf-ink-900">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true);
+                    setForgotSent(false);
+                    setForgotError(null);
+                  }}
+                  className="text-xs font-medium text-forest-800 underline hover:text-forest-900"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <Lock
                   className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-sf-ink-400"
@@ -591,6 +821,28 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
               </div>
             </form>
           ))}
+
+        <div className="border-t border-cream-300 pt-4 space-y-2 text-xs text-sf-ink-600">
+          <button
+            type="button"
+            onClick={() => setForgotEmailHelpOpen((open) => !open)}
+            className="font-medium text-forest-800 underline hover:text-forest-900"
+          >
+            Forgot which email you used?
+          </button>
+          {forgotEmailHelpOpen && (
+            <div className="rounded-sm border border-cream-300 bg-white p-3 space-y-1 text-xs text-sf-ink-700">
+              <p>
+                Check your inbox for a previous <strong>Vespera</strong> order confirmation or
+                verification code email to find your registered address.
+              </p>
+              <p>
+                You can also check out anytime without signing in, or track any order with your
+                order number at <strong>/track-order</strong>.
+              </p>
+            </div>
+          )}
+        </div>
 
         {/* Phone OTP stays disabled behind feature adapter per D-008 */}
         {!phoneOtpEnabled && (

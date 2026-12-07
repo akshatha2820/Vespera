@@ -19,8 +19,18 @@ import { StaffActivityPage } from '@/pages/staff/StaffActivityPage';
 import { StaffReportsPage } from '@/pages/staff/StaffReportsPage';
 
 function StaffLoginPage() {
-  const { user, isStaff, loading, isConfigured, sessionError, signInWithPassword, signOut } =
-    useAuth();
+  const {
+    user,
+    isStaff,
+    loading,
+    isConfigured,
+    sessionError,
+    passwordRecoveryPending = false,
+    signInWithPassword,
+    signOut,
+    requestPasswordReset,
+    completePasswordRecovery,
+  } = useAuth();
   const location = useLocation();
   const redirectTarget = location.state?.from ?? '/staff';
 
@@ -29,9 +39,64 @@ function StaffLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotEmailHelpOpen, setForgotEmailHelpOpen] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoveryDone, setRecoveryDone] = useState(false);
 
-  if (!loading && user && isStaff) {
+  if (!loading && user && isStaff && !passwordRecoveryPending) {
     return <Navigate to={redirectTarget} replace />;
+  }
+
+  async function handleForgotSubmit(e) {
+    e.preventDefault();
+    setError(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter your assigned staff email address.');
+      return;
+    }
+    if (typeof requestPasswordReset !== 'function') {
+      setError('Password recovery is unavailable.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await requestPasswordReset(email, '/staff/login');
+      setForgotSent(true);
+    } catch (err) {
+      setError(err?.message || 'Unable to send reset link.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRecoveryComplete(e) {
+    e.preventDefault();
+    setError(null);
+    const strength = validateStaffPasswordStrength(recoveryPassword);
+    if (!strength.valid) {
+      setError(strength.error);
+      return;
+    }
+    if (recoveryPassword !== recoveryConfirm) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    if (typeof completePasswordRecovery !== 'function') {
+      setError('Password update is unavailable.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await completePasswordRecovery(recoveryPassword, { isStaffFlow: true });
+      setRecoveryDone(true);
+    } catch (err) {
+      setError(err?.message || 'Unable to update staff password.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleSubmit(e) {
@@ -94,41 +159,156 @@ function StaffLoginPage() {
               {sessionError}
             </p>
           )}
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            <Input
-              label="Staff Email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="name@vesperascent.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <div className="relative">
+          {passwordRecoveryPending && !recoveryDone ? (
+            <form onSubmit={handleRecoveryComplete} className="space-y-4" noValidate>
+              <div className="space-y-1">
+                <h2 className="font-serif text-xl font-semibold text-ink">Set New Staff Password</h2>
+                <p className="text-xs text-ink-muted">
+                  Minimum 10 characters including uppercase, lowercase, and a number.
+                </p>
+              </div>
               <Input
-                label="Password"
-                type={showPassword ? 'text' : 'password'}
+                label="New Password"
+                type="password"
                 required
-                autoComplete="current-password"
-                placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="Min 10 chars with uppercase, lowercase, number"
+                value={recoveryPassword}
+                onChange={(e) => setRecoveryPassword(e.target.value)}
+              />
+              <Input
+                label="Confirm New Password"
+                type="password"
+                required
+                autoComplete="new-password"
+                placeholder="Repeat new password"
+                value={recoveryConfirm}
+                onChange={(e) => setRecoveryConfirm(e.target.value)}
                 error={error ?? undefined}
               />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-3 top-9 text-ink-muted hover:text-ink"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <Button type="submit" variant="primary" fullWidth loading={submitting}>
-              <Lock className="h-4 w-4" aria-hidden="true" />
-              Sign In to Staff Portal
-            </Button>
-          </form>
+              <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                Update Password &amp; Enter Portal
+              </Button>
+            </form>
+          ) : forgotMode ? (
+            forgotSent ? (
+              <div className="space-y-4 text-center">
+                <p className="rounded-sm border border-champagne bg-ivory-secondary p-3 text-xs text-ink">
+                  If <strong>{email}</strong> matches a staff account, a password reset link has
+                  been sent.
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  fullWidth
+                  onClick={() => {
+                    setForgotMode(false);
+                    setForgotSent(false);
+                    setError(null);
+                  }}
+                >
+                  Back to Staff Sign In
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="space-y-4" noValidate>
+                <p className="text-xs text-ink-muted">
+                  Enter your assigned work email to receive a password reset link.
+                </p>
+                <Input
+                  label="Staff Email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="name@vesperascent.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  error={error ?? undefined}
+                />
+                <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                  Send Reset Link
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  fullWidth
+                  onClick={() => {
+                    setForgotMode(false);
+                    setError(null);
+                  }}
+                >
+                  Back to Sign In
+                </Button>
+              </form>
+            )
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <Input
+                label="Staff Email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="name@vesperascent.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <div className="space-y-1.5">
+                <div className="relative">
+                  <Input
+                    label="Password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    error={error ?? undefined}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-9 text-ink-muted hover:text-ink"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(true);
+                      setForgotSent(false);
+                      setError(null);
+                    }}
+                    className="text-xs font-medium text-ink underline hover:text-espresso"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              </div>
+              <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                <Lock className="h-4 w-4" aria-hidden="true" />
+                Sign In to Staff Portal
+              </Button>
+            </form>
+          )}
+
+          <div className="border-t border-champagne pt-3 space-y-2 text-center text-xs text-ink-muted">
+            <button
+              type="button"
+              onClick={() => setForgotEmailHelpOpen((open) => !open)}
+              className="font-medium text-ink underline hover:text-espresso"
+            >
+              Forgot your work email?
+            </button>
+            {forgotEmailHelpOpen && (
+              <p className="rounded-sm border border-champagne bg-ivory-secondary p-2.5 text-left text-xs text-ink">
+                Check your staff onboarding email for your temporary credentials, or ask your Master
+                Admin to verify your work email in <strong>Admin → Staff</strong>.
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </main>

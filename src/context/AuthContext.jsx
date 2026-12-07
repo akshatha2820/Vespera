@@ -39,9 +39,61 @@ export function AuthProvider({ children }) {
   const [requiresPasswordReset, setRequiresPasswordReset] = useState(false);
   const [customerProfile, setCustomerProfile] = useState(null);
   const [sessionError, setSessionError] = useState(null);
+  const [passwordRecoveryPending, setPasswordRecoveryPending] = useState(false);
   const permReqIdRef = useRef(0);
   const loadedUserIdRef = useRef(null);
   const deferredPermTimerRef = useRef(null);
+
+  const requestPasswordReset = async (email, redirectPath = '/sign-in') => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error('Please enter your email address.');
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Authentication service is not configured.');
+    }
+    const safePath = String(redirectPath || '/sign-in').startsWith('/')
+      ? redirectPath
+      : `/${redirectPath}`;
+    const redirectTo =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${safePath}`
+        : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      cleanEmail,
+      redirectTo ? { redirectTo } : undefined
+    );
+    if (error) {
+      throw new Error(error.message || 'Unable to send password reset email.');
+    }
+    return true;
+  };
+
+  const completePasswordRecovery = async (newPassword, { isStaffFlow = false } = {}) => {
+    const pwd = String(newPassword || '');
+    const minLen = isStaffFlow ? 10 : 8;
+    if (pwd.length < minLen) {
+      throw new Error(`Password must be at least ${minLen} characters.`);
+    }
+    if (isStaffFlow && (!/[A-Z]/.test(pwd) || !/[a-z]/.test(pwd) || !/[0-9]/.test(pwd))) {
+      throw new Error('Staff password must include uppercase, lowercase, and a number.');
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Authentication service is not configured.');
+    }
+    const { data, error } = await supabase.auth.updateUser({ password: pwd });
+    if (error) {
+      throw new Error(error.message || 'Unable to update password.');
+    }
+    try {
+      await supabase.rpc('clear_requires_password_reset');
+    } catch {
+      // Safe no-op for customer accounts or environments without staff RPC
+    }
+    setRequiresPasswordReset(false);
+    setPasswordRecoveryPending(false);
+    return data?.user ?? null;
+  };
 
   const loadPermissions = useCallback(async (activeSession, options = {}) => {
     const reqId = ++permReqIdRef.current;
@@ -171,6 +223,7 @@ export function AuthProvider({ children }) {
         permReqIdRef.current += 1;
         loadedUserIdRef.current = null;
         setSession(null);
+        setPasswordRecoveryPending(false);
         setStaffRole(null);
         setStaffRoleName(null);
         setPermissions([]);
@@ -187,6 +240,9 @@ export function AuthProvider({ children }) {
 
       setSessionError(null);
       setSession(nextSession ?? null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryPending(true);
+      }
 
       const nextUserId = nextSession?.user?.id ?? null;
       if (!nextUserId) {
@@ -380,6 +436,7 @@ export function AuthProvider({ children }) {
         isStaff: staffRole !== null,
         isMasterAdmin: staffRole === 'master_admin' && !requiresPasswordReset,
         sessionError,
+        passwordRecoveryPending,
         can,
         signInWithPassword,
         signUpWithPassword,
@@ -388,6 +445,8 @@ export function AuthProvider({ children }) {
         verifyEmailOtp,
         signOut,
         completeStaffPasswordReset,
+        requestPasswordReset,
+        completePasswordRecovery,
         refreshPermissions: () => loadPermissions(session),
         refreshCustomerProfile: async () => {
           const profile = await ensureCustomerProfile().catch(() => null);

@@ -383,7 +383,7 @@ export async function fetchCustomerOrderDetail(orderNumber) {
       subtotal_amount, discount_amount, tax_amount, shipping_amount, total_amount,
       place_of_supply_state, carrier_name, tracking_number, tracking_url,
       placed_at, shipped_at, delivered_at,
-      cancellation_requested_at, cancellation_reason,
+      cancellation_requested_at, cancel_reason,
       return_requested_at, return_reason,
       order_items(id, product_id, variant_id, product_name_snapshot, variant_name_snapshot, concentration_snapshot, quantity, mrp_snapshot, unit_price_snapshot, line_total),
       order_addresses(id, address_type, recipient_name, phone, address_line1, address_line2, city, state, pincode, country),

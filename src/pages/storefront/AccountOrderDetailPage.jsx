@@ -237,7 +237,9 @@ export function AccountOrderDetailPage() {
           <span>
             Cancellation requested on{' '}
             {new Date(order.cancellation_requested_at).toLocaleString('en-IN')}
-            {order.cancellation_reason ? ` — "${order.cancellation_reason}"` : ''}
+            {order.cancel_reason || order.cancellation_reason
+              ? ` — "${order.cancel_reason || order.cancellation_reason}"`
+              : ''}
           </span>
         </p>
       )}

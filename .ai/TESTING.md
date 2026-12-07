@@ -5,9 +5,10 @@
 - `npm test` — Vitest + React Testing Library (`jsdom`)
 - `npm run build` — Production Vite build
 
-## Latest Test Results (2026-12-05 — Phase 3 M3–M8 Complete)
+## Latest Test Results (2026-12-07 — Auth Recovery & Cart/Checkout Fixes)
 - `npm run lint`: **Passed** (`0` errors, `0` warnings)
-- `npm test`: **Passed** (`15` test files, `61` tests passed)
+- `npm test`: **Passed** (`16` test files, `65` tests passed)
+  - [auth_recovery_and_checkout_fixes.test.jsx](file:///c:/Vespera/tests/auth_recovery_and_checkout_fixes.test.jsx) (`4/4`): Customer/Admin/Staff Forgot Password (`requestPasswordReset`), Forgot Email help, `PASSWORD_RECOVERY` Set New Password completion (`completePasswordRecovery`), `CartPage` SQL `available=true` stock fix + collapsed promo toggle + `quote?.coupon_message` error when `coupon_code` is `null`, and `CheckoutPage` optional promo toggle + inline disabled-COD warning (`cod_available: false`).
   - [auth_resilience.test.jsx](file:///c:/Vespera/tests/auth_resilience.test.jsx) (`3/3`): non-blocking `TOKEN_REFRESHED`/same-user refreshes (`loading` stays `false`), `getSession` boot timeout recovery (`8_000ms`), background permission timeout preservation & `TOKEN_REFRESH_FAILED` cleanup.
   - [database_sql.test.js](file:///c:/Vespera/tests/database_sql.test.js) (`5/5`): 52 numbered sections, zero `DROP TABLE`/`DROP SCHEMA`, RLS enabled & policies defined for every table, Phase 3 & Section 51–52 functions/guards (`link_existing_auth_user_to_staff`, `create_staff_profile_record`, `guard_profile_direct_mutation`, `revoke_staff_sessions`, `delete_unused_staff_account`), Storage buckets/policies.
   - [rbac.test.js](file:///c:/Vespera/tests/rbac.test.js) (`5/5`): RBAC permission matrix parity & designated Admin switch helper (`canShowAdminSwitchButton`).
@@ -23,7 +24,7 @@
   - [storefront_account.test.jsx](file:///c:/Vespera/tests/storefront_account.test.jsx) (`3/3`): `AccountAddressesPage` CRUD & validation, `AccountOrdersPage` + Reorder, `AccountOrderDetailPage` tracking & timeline.
   - [storefront_checkout_tracking.test.jsx](file:///c:/Vespera/tests/storefront_checkout_tracking.test.jsx) (`3/3`): `paymentAdapter` Razorpay stub boundary & `toPaise`, idempotent guest COD `CheckoutPage` -> `OrderConfirmationPage` one-time token, `TrackOrderPage` lookup & cancellation submission.
   - [storefront_reviews_content.test.jsx](file:///c:/Vespera/tests/storefront_reviews_content.test.jsx) (`2/2`): Verified buyer review submission on `ProductDetailPage`, `[OWNER TO PROVIDE]` legal page banner.
-- `npm run build`: **Passed** (`6.73s`; `dist/assets/index-*.js` 431.70 kB, `AdminRoutes` lazy chunk 151.89 kB, `StaffPortalPages` lazy chunk 69.32 kB, zero `service_role` strings in `dist/assets/*.js`).
+- `npm run build`: **Passed** (`5.72s`; `dist/assets/index-BIzZybKt.js` `433.41 kB`, `AdminRoutes-CguvGoUt.js` `159.45 kB`, `StaffPortalPages-BoyfMQPA.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
 - **Live Browser QA (`http://127.0.0.1:4173/` production preview):** Desktop (`1440×900`) opaque Search overlay, unobstructed top-right toast + opaque `MiniCartDrawer`, and Mobile (`375×812`) zero horizontal overflow + crisp 2-col cards + opaque `Filter Collection` drawer verified cleanly.
 
 ## Feature-to-Database Traceability Matrix (Phase 2)
