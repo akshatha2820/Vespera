@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, Phone, Smartphone, User } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { EmailSchema, IndianPhoneSchema } from '@/lib/schemas';
@@ -27,6 +27,9 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
   const {
     user,
     loading,
+    isStaff = false,
+    isMasterAdmin = false,
+    requiresPasswordReset = false,
     phoneOtpEnabled,
     passwordRecoveryPending = false,
     signInWithPassword,
@@ -77,6 +80,12 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
   }, [cooldown]);
 
   if (!loading && user && !passwordRecoveryPending) {
+    if (
+      requiresPasswordReset ||
+      (isStaff && !isMasterAdmin && !['/checkout', '/cart'].includes(redirectTarget))
+    ) {
+      return <Navigate to="/staff" replace />;
+    }
     return <Navigate to={redirectTarget} replace />;
   }
 
@@ -823,13 +832,21 @@ export function CustomerSignInPage({ initialMode = 'signin' }) {
           ))}
 
         <div className="border-t border-cream-300 pt-4 space-y-2 text-xs text-sf-ink-600">
-          <button
-            type="button"
-            onClick={() => setForgotEmailHelpOpen((open) => !open)}
-            className="font-medium text-forest-800 underline hover:text-forest-900"
-          >
-            Forgot which email you used?
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setForgotEmailHelpOpen((open) => !open)}
+              className="font-medium text-forest-800 underline hover:text-forest-900"
+            >
+              Forgot which email you used?
+            </button>
+            <Link
+              to="/staff/login"
+              className="font-medium text-forest-800 underline hover:text-forest-900"
+            >
+              Staff Portal Sign In →
+            </Link>
+          </div>
           {forgotEmailHelpOpen && (
             <div className="rounded-sm border border-cream-300 bg-white p-3 space-y-1 text-xs text-sf-ink-700">
               <p>

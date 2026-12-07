@@ -25,8 +25,9 @@ import { MiniCartDrawer } from './MiniCartDrawer';
 import { SearchOverlay } from './SearchOverlay';
 
 export function StoreLayout() {
-  const { user, isMasterAdmin } = useAuth();
+  const { user, isStaff = false, isMasterAdmin = false } = useAuth();
   const showAdminSwitch = canShowAdminSwitchButton(user, isMasterAdmin);
+  const showStaffSwitch = Boolean(user && isStaff && !showAdminSwitch);
   const { brand, store, shippingRules, categories, scentFamilies } = useStoreConfig();
   const { totalCount, announcement, setDrawerOpen } = useCart();
   const { count: wishlistCount } = useWishlist();
@@ -309,6 +310,16 @@ export function StoreLayout() {
                     <span className="hidden lg:inline">Admin Panel</span>
                   </Link>
                 )}
+                {showStaffSwitch && (
+                  <Link
+                    to="/staff"
+                    aria-label="Open Staff Portal"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-pill border border-sf-gold-500 bg-forest-800 px-3.5 text-xs font-medium text-cream-50 hover:bg-forest-600 transition-colors whitespace-nowrap"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-sf-gold-400" strokeWidth={1.75} />
+                    <span className="hidden lg:inline">Staff Portal</span>
+                  </Link>
+                )}
                 <Link
                   to="/account"
                   aria-label="My account"
@@ -576,6 +587,15 @@ export function StoreLayout() {
                   className="block font-serif text-2xl text-forest-800 py-1"
                 >
                   Switch to Admin Panel →
+                </Link>
+              )}
+              {showStaffSwitch && (
+                <Link
+                  to="/staff"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block font-serif text-2xl text-forest-800 py-1"
+                >
+                  Open Staff Portal →
                 </Link>
               )}
               {!user && (

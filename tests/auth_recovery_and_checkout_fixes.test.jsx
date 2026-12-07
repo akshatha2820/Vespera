@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@/context/ToastContext';
 import { StoreConfigProvider } from '@/context/StoreConfigContext';
 import { CartProvider } from '@/context/CartContext';
@@ -324,5 +324,28 @@ describe('Auth Recovery, Forgot Email Help, Promo Toggle & Checkout Fixes', () =
     await waitFor(() => {
       expect(screen.queryByText('By Scent Family')).not.toBeInTheDocument();
     });
+  });
+
+  it('redirects signed-in staff on /sign-in directly to /staff and shows Staff Portal button in StoreLayout header', async () => {
+    mockAuthState = {
+      ...mockAuthState,
+      user: { id: 'staff-10', email: 'manager@vesperascent.com' },
+      isStaff: true,
+      isMasterAdmin: false,
+    };
+
+    renderStore(
+      <Routes>
+        <Route path="/sign-in" element={<CustomerSignInPage />} />
+        <Route path="/staff" element={<div>STAFF_DASHBOARD_TARGET</div>} />
+      </Routes>,
+      '/sign-in',
+    );
+
+    expect(await screen.findByText('STAFF_DASHBOARD_TARGET')).toBeInTheDocument();
+
+    renderStore(<StoreLayout />, '/');
+    const portalLink = await screen.findByRole('link', { name: /Open Staff Portal/i });
+    expect(portalLink).toHaveAttribute('href', '/staff');
   });
 });
