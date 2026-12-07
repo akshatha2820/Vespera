@@ -1393,10 +1393,12 @@ DECLARE
   v_supply_type TEXT := 'none';
 
   v_coupon RECORD;
+  v_coupon_id UUID := NULL;
   v_coupon_code TEXT := NULL;
   v_coupon_valid BOOLEAN := false;
   v_coupon_message TEXT := NULL;
   v_has_coupon_scope BOOLEAN := false;
+  v_line_disc_ok BOOLEAN := false;
   v_eligible_subtotal NUMERIC(12,2) := 0;
   v_eligible_paise BIGINT := 0;
 
@@ -1622,6 +1624,7 @@ BEGIN
     FROM public.coupons c
     WHERE upper(c.code) = upper(trim(p_coupon_code))
     LIMIT 1;
+    v_coupon_id := v_coupon.id;
 
     IF v_coupon.id IS NULL OR NOT v_coupon.is_active THEN
       v_coupon_message := 'Coupon code is invalid or inactive.';
@@ -1725,10 +1728,12 @@ BEGIN
   LOOP
     v_line_idx := v_line_idx + 1;
     IF COALESCE((v_item->>'available')::BOOLEAN, false) AND COALESCE((v_item->>'line_gross_paise')::BIGINT, 0) > 0 THEN
-      IF NOT v_has_coupon_scope OR (
-        EXISTS (SELECT 1 FROM public.coupon_products cp WHERE cp.coupon_id = v_coupon.id AND cp.product_id = (v_item->>'product_id')::UUID)
-        OR EXISTS (SELECT 1 FROM public.coupon_categories cc WHERE cc.coupon_id = v_coupon.id AND cc.category_id = NULLIF(v_item->>'category_id', '')::UUID)
-      ) THEN
+      v_line_disc_ok := NOT v_has_coupon_scope;
+      IF NOT v_line_disc_ok AND v_coupon_id IS NOT NULL THEN
+        v_line_disc_ok := EXISTS (SELECT 1 FROM public.coupon_products cp WHERE cp.coupon_id = v_coupon_id AND cp.product_id = (v_item->>'product_id')::UUID)
+          OR EXISTS (SELECT 1 FROM public.coupon_categories cc WHERE cc.coupon_id = v_coupon_id AND cc.category_id = NULLIF(v_item->>'category_id', '')::UUID);
+      END IF;
+      IF v_line_disc_ok THEN
         v_eligible_paise := v_eligible_paise + (v_item->>'line_gross_paise')::BIGINT;
         v_disc_elig_indices := array_append(v_disc_elig_indices, v_line_idx);
         v_last_disc_idx := v_line_idx;

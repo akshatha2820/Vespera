@@ -104,7 +104,18 @@ describe('Consolidated database/database_setup.sql & Phase 5 SQL Integrity & Sec
     expect(p5P5Sql).toContain('payment_detail');
     expect(p5P5Sql).toContain('reservation_expires_at');
     expect(p5Verify).toContain('n.oid = p.pronamespace');
+    expect(p5Setup).toContain('v_coupon_id UUID := NULL;');
+    expect(p5Setup).toContain('v_line_disc_ok BOOLEAN := false;');
+    expect(p5Setup).toContain('WHERE cp.coupon_id = v_coupon_id');
     expect(combinedSql).not.toMatch(/rzp_live_|webhook_secret\s*=|key_secret\s*=/i);
+  });
+
+  it('uses an external CSP-safe theme initialization script instead of an inline script', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const themeScript = fs.readFileSync(path.join(ROOT, 'public/theme-init.js'), 'utf8');
+    expect(html).toContain('<script src="/theme-init.js"></script>');
+    expect(html).not.toMatch(/<script>\s*try/i);
+    expect(themeScript).toContain('vespera_theme_v1');
   });
 
   it('does not seed fake fragrances, fake orders, fake customers, or hard-coded passwords', () => {
