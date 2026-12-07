@@ -73,3 +73,26 @@
 | `D-036` | **MFA, Customer Ticket Form & Stock Threshold** | Confirmed | Support optional TOTP MFA for Master Admin & Store Manager when plan allows; keep customer-facing support ticket form off until Phase 5; `large_stock_adjustment_threshold` configurable (`NULL` default). |
 | `D-037` | **Activity Log Retention & Monitoring Notice** | Confirmed | Retain immutable `activity_logs` indefinitely until formal retention policy; surface explicit notice at staff sign-in/profile that only work actions are logged. |
 | `D-038` | **Staff First-Login Reset Verification (`credential_marker`)** | Confirmed (S1 — 2026-12-05) | Store SHA-256 of `auth.users.encrypted_password` in `profiles.credential_marker` (zero raw passwords stored). `get_my_permissions()` exposes only `staff_self_reset:edit` while `requires_password_reset = true`, and `clear_requires_password_reset()` rejects until `auth.users` credential digest changes. |
+
+---
+
+## Phase 5 Decisions (Reconciled in P0 Audit — 2026-12-07)
+
+| ID | Topic | Status | Decision / Default |
+|---|---|---|---|
+| `D-039` | **Monetary Compatibility (`NUMERIC(12,2)` + Gateway `amount_paise`)** | Proposed | Preserve existing `NUMERIC(12,2)` INR (`D-005`/`D-025`) on Phases 1–3 tables for zero breaking schema changes; store explicit `amount_paise BIGINT` + `currency = 'INR'` on all new Phase 5 payment/attempt/razorpay_order/refund tables. |
+| `D-040` | **Canonical Production Domain (`VITE_APP_URL` / `APP_URL`)** | Pending | Currently configured in `.env` as `https://vespera-nu-nine.vercel.app/`; owner to confirm Vercel domain vs custom domain (`vesperascent.com`) so `sitemap.xml`, auth links, Edge CORS & emails align without trailing slash mismatch. |
+| `D-041` | **GST Registration, Legal Name, GSTIN & Address (`D-019`)** | Pending | Keep `"not configured"` (`gst_registration_mode = 'unregistered'`) with zero GST charged until accountant/owner supplies legal registration details. |
+| `D-042` | **Effective-Dated GST Slabs & Product HSNs (§0.2)** | Pending | Store effective-dated slabs (`0%`, `5%`, `18%` active; `12%` & `28%` inactive/historical per 22 Sep 2025 GST Council revision; `40%` selectable). Never hard-code rates; require accountant confirmation per product/HSN before enabling Tax Invoices. |
+| `D-043` | **Shipping & COD Fee Tax Treatment (§9.2 #5)** | Pending | Default option `(a)` apportion shipping/COD tax at goods rates; support fixed rate and exempt as settings pending accountant confirmation. |
+| `D-044` | **Invoice Issue Trigger & Numbering Format (§9.6)** | Pending | Default online on `paid`, COD on `shipped`; gap-free per-FY sequence (`invoice_sequences`) with configurable prefix. |
+| `D-045` | **Invoice Rounding & Complimentary ₹0 Items (§9.2 #6–7)** | Pending | Per-line half-up rounding to paise; grand-total rupee round-off OFF by default; retain ₹0 lines visibly. |
+| `D-046` | **Guest Online Payment Ownership (`§4.6`)** | Proposed | Signed-in customer (owns customer ID) OR guest holding valid hashed `guest_access_token`. |
+| `D-047` | **Online Stock Reservation Window & Late-Payment Policy (`§4.4`)** | Proposed | `30` minutes hold in `reserved_stock`; expired-reservation capture defaults to `manual_review` with admin alert (no auto-refund unless enabled). |
+| `D-048` | **Razorpay Capture Mode (`§4.2`)** | Pending | Default `automatic` capture; webhook URL `<SUPABASE_URL>/functions/v1/razorpay-webhook` (`--no-verify-jwt` strictly for signature-verified webhook). |
+| `D-049` | **Transactional Email Outbox & Provider (`§0.2` / `§11`)** | Pending | Durable `email_outbox` + retry worker decoupled from payment verification; provider adapter (`mock` in dev, `resend` or custom SMTP in prod via Edge secrets). |
+| `D-050` | **Refund Approval Authority (`§9.7`)** | Proposed | Master Admin only (`payments:refund`). |
+| `D-051` | **Pincode Serviceability & Courier Adapter (`§12`)** | Pending | Optional `serviceable_pincodes` table + CSV import; manual shipment tracking remains active unless a courier API is chosen. |
+| `D-052` | **Sales Register CSV Export (`§9.6`)** | Pending | Excluded unless requested by owner/accountant in P0 review. |
+| `D-053` | **Server PDF Generator & ₹ Glyph Font (`§9.6`)** | Proposed | Deno `pdf-lib` + embedded font with `₹` glyph stored in private `invoices` bucket + printable HTML fallback. |
+| `D-054` | **Production Commercial Hosting Plan (`§13` #14)** | Pending | Owner confirms Supabase Pro & commercial frontend host plan before Live payment activation. |

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { buildAppUrl } from '@/lib/appUrl';
 
 function setMetaTag(attrName, attrValue, content) {
   if (!content) return;
@@ -37,14 +38,13 @@ export function RouteMeta({ title, description, noindex = false }) {
       robots.setAttribute('content', 'index, follow');
     }
 
-    const origin = window.location.origin;
     let canonical = document.head.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
       canonical.setAttribute('rel', 'canonical');
       document.head.appendChild(canonical);
     }
-    canonical.setAttribute('href', `${origin}${pathname}`);
+    canonical.setAttribute('href', buildAppUrl(pathname));
   }, [title, description, noindex, pathname]);
 
   return null;

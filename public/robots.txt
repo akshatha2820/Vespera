@@ -1,7 +1,9 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /staff
 Disallow: /login
+Disallow: /auth
 Disallow: /account
 Disallow: /cart
 Disallow: /wishlist
@@ -9,4 +11,4 @@ Disallow: /checkout
 Disallow: /order-confirmed
 Disallow: /track-order
 
-Sitemap: /sitemap.xml
+Sitemap: https://vespera-nu-nine.vercel.app/sitemap.xml

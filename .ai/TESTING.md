@@ -5,9 +5,10 @@
 - `npm test` — Vitest + React Testing Library (`jsdom`)
 - `npm run build` — Production Vite build
 
-## Latest Test Results (2026-12-07 — Auth Recovery & Cart/Checkout Fixes)
+## Latest Test Results (2026-12-07 — Phase 5 Milestone P1: URL Helper, `/auth/callback`, CSP & Edge `APP_URL`)
 - `npm run lint`: **Passed** (`0` errors, `0` warnings)
-- `npm test`: **Passed** (`17` test files, `70` tests passed)
+- `npm test`: **Passed** (`18` test files, `81` tests passed)
+  - [phase5_p1_urls_auth.test.jsx](file:///c:/Vespera/tests/phase5_p1_urls_auth.test.jsx) (`11/11`): `normalizeAppOrigin` (trailing-slash normalization, HTTPS enforcement, localhost dev/prod gating), `buildAppUrl` (`VITE_APP_URL`), `sanitizeRelativeRedirect` open-redirect guard, `AuthCallbackPage` (`?error_description=`, PKCE `?code=` `exchangeCodeForSession`, staff `/staff` route, cross-device `?type=recovery` routing), `sitemap.xml`/`robots.txt` canonical domain without `vespera.in`, `vercel.json` Razorpay/Supabase CSP + SPA rewrite, `.env.example` zero-secret check, and `manage-staff/index.ts` server `APP_URL` + `ALLOW_LOCALHOST_ORIGINS`.
   - [staff_edge_fallback.test.js](file:///c:/Vespera/tests/staff_edge_fallback.test.js) (`3/3`): `resetStaffTempPassword` (`mark_staff_password_reset_required` + `revoke_staff_sessions` + `resetPasswordForEmail`), `resendStaffInvite`, and `deleteUnusedStaffMember` (`EDGE_DELETE_REQUIRES_DEPLOY`) fallbacks when `manage-staff` returns `FunctionsFetchError` (`404`).
   - [auth_recovery_and_checkout_fixes.test.jsx](file:///c:/Vespera/tests/auth_recovery_and_checkout_fixes.test.jsx) (`6/6`): Customer/Admin/Staff Forgot Password (`requestPasswordReset`), Forgot Email help, `PASSWORD_RECOVERY` Set New Password completion (`completePasswordRecovery`), `CartPage` SQL `available=true` stock fix + collapsed promo toggle + `quote?.coupon_message` error when `coupon_code` is `null`, `CheckoutPage` optional promo toggle + inline disabled-COD warning (`cod_available: false`), `StoreLayout` Shop mega-menu hover-grace + opaque backdrop + Escape handling, and staff auto-redirect from `/sign-in` to `/staff` + header **Staff Portal** switch button.
   - [auth_resilience.test.jsx](file:///c:/Vespera/tests/auth_resilience.test.jsx) (`3/3`): non-blocking `TOKEN_REFRESHED`/same-user refreshes (`loading` stays `false`), `getSession` boot timeout recovery (`8_000ms`), background permission timeout preservation & `TOKEN_REFRESH_FAILED` cleanup.
@@ -25,7 +26,8 @@
   - [storefront_account.test.jsx](file:///c:/Vespera/tests/storefront_account.test.jsx) (`3/3`): `AccountAddressesPage` CRUD & validation, `AccountOrdersPage` + Reorder, `AccountOrderDetailPage` tracking & timeline.
   - [storefront_checkout_tracking.test.jsx](file:///c:/Vespera/tests/storefront_checkout_tracking.test.jsx) (`3/3`): `paymentAdapter` Razorpay stub boundary & `toPaise`, idempotent guest COD `CheckoutPage` -> `OrderConfirmationPage` one-time token, `TrackOrderPage` lookup & cancellation submission.
   - [storefront_reviews_content.test.jsx](file:///c:/Vespera/tests/storefront_reviews_content.test.jsx) (`2/2`): Verified buyer review submission on `ProductDetailPage`, `[OWNER TO PROVIDE]` legal page banner.
-- `npm run build`: **Passed** (`6.79s`; `dist/assets/index-Ce2Ou17X.js` `434.68 kB`, `AdminRoutes-RIlSAeDP.js` `161.97 kB`, `StaffPortalPages-DJZ4gJ6D.js` `72.83 kB`, zero `service_role` strings in `dist/assets/*.js`).
+- `npm run build`: **Passed** (`7.75s`; `1842 modules transformed`; `dist/assets/index-DeUx8rsv.js` `435.91 kB`, `AdminRoutes-Cc_yVsmq.js` `161.78 kB`, `StaffPortalPages-B3pkwdOE.js` `72.84 kB`, `AuthCallbackPage-DSiW0548.js` `4.06 kB`, zero `service_role` strings in `dist/assets/*.js`).
+- **Live Domain Auth Verification (`https://vespera-nu-nine.vercel.app`):** Pending owner execution of Supabase Auth URL/SMTP settings, Vercel env redeploy, and §7.4 checks documented in [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md).
 - **Live Browser QA (`http://127.0.0.1:4173/` production preview):** Desktop (`1440×900`) opaque Search overlay, unobstructed top-right toast + opaque `MiniCartDrawer`, and Mobile (`375×812`) zero horizontal overflow + crisp 2-col cards + opaque `Filter Collection` drawer verified cleanly.
 
 ## Feature-to-Database Traceability Matrix (Phase 2)

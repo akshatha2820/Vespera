@@ -1,8 +1,12 @@
 # PROGRESS.md
 
 ## Overall Status
-- **Active Phase:** Phase 3 — Staff Panel & Management System (`Complete M0–M8 & Staff Creation S1–S3 — Verified 14 Files / 56 Tests — Awaiting Owner Edge CLI Deploy`)
-- **Phase 1 & Phase 2 Status:** Phase 1 Admin Panel & Phase 2 Customer Storefront verified across all automated suites.
+- **Active Phase:** Phase 5 — Razorpay, GST, Invoices, Shipping & Production Config (**`P1` Code Complete & Verified — Awaiting Owner Dashboard Setup & Live Check before P2 SQL**)
+- **Phases 1–3 + Hotfixes Status:** Verified `18` test files / `81` tests, `eslint`, and `vite build` cleanly (`2026-12-07`); P0 approved by owner (`approve`); P1 code, CSP headers, `/auth/callback`, URL helper, and `PHASE5_SETUP_GUIDE.md` complete. Pending owner execution of P1 Supabase/Vercel dashboard steps + live-domain check (and Sections 39–40 SQL re-run / COD enable on `standard` rule / `manage-staff` Edge deploy).
+- **Phase 5 Milestone Progress (`P0–P9`):**
+  - [x] **P0:** Full codebase, `.ai/`, `ref/`, database, security & production URL audit ([PHASE5_AUDIT.md](file:///c:/Vespera/docs/PHASE5_AUDIT.md)) — **Approved (`2026-12-07`)**
+  - [x] **P1 (Code/Build):** `src/lib/appUrl.js`, `/auth/callback` (`AuthCallbackPage.jsx`), explicit `emailRedirectTo` redirects across `AuthContext.jsx`/`commerceService.js`/`StaffLifecycleModals.jsx`, `vercel.json` CSP/headers, `sitemap.xml`/`robots.txt`, `manage-staff` `APP_URL` + production origin gating, `.env.example`, [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md), & `phase5_p1_urls_auth.test.jsx` (`11/11`) — **Awaiting owner dashboard config & live-domain check**
+  - [ ] **P2–P9:** Ready to begin P2 database foundation upon owner confirmation/go-ahead (decisions `D-040`–`D-054` can be supplied in parallel)
 - **Phase 3 Milestone Progress (`M0–M8`):**
   - [x] **M0:** Phase 3 security/architecture audit ([PHASE3_AUDIT.md](file:///c:/Vespera/docs/PHASE3_AUDIT.md))
   - [x] **M1:** Sections `42–50` hardened RBAC/operational schema & RPCs executed in live Supabase

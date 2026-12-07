@@ -50,12 +50,35 @@ const RATE_LIMITED_ACTIONS = new Set([
   'change_email',
 ]);
 
+function getAppOriginFromEnv(): string | null {
+  const raw = (Deno.env.get('APP_URL') ?? '').trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
 function getAllowedOrigins(): Set<string> {
+  const isProd = (Deno.env.get('APP_ENV') ?? '').trim().toLowerCase() === 'production';
+  const allowLocal = !isProd || Deno.env.get('ALLOW_LOCALHOST_ORIGINS') === 'true';
   const configured = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => {
+      try {
+        return new URL(o.trim()).origin;
+      } catch {
+        return o.trim();
+      }
+    })
     .filter(Boolean);
-  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]);
+  const canonicalAppOrigin = getAppOriginFromEnv();
+  return new Set([
+    ...(allowLocal ? DEFAULT_ALLOWED_ORIGINS : []),
+    ...(canonicalAppOrigin ? [canonicalAppOrigin] : []),
+    ...configured,
+  ]);
 }
 
 function buildCorsHeaders(origin: string | null): Record<string, string> {
@@ -204,22 +227,26 @@ function isOriginAllowed(origin: string | null, allowed: Set<string>): boolean {
 }
 
 function resolveRedirectUrl(origin: string | null, requested: unknown): string | undefined {
+  const appOrigin = getAppOriginFromEnv();
+  if (appOrigin) {
+    return `${appOrigin}/auth/callback?next=/staff`;
+  }
   const allowed = getAllowedOrigins();
   if (typeof requested === 'string' && requested.startsWith('http')) {
     try {
       const parsed = new URL(requested);
       if (isOriginAllowed(parsed.origin, allowed)) {
-        return `${parsed.origin}/staff`;
+        return `${parsed.origin}/auth/callback?next=/staff`;
       }
     } catch {
       // Ignore malformed redirect URL
     }
   }
   if (origin && isOriginAllowed(origin, allowed)) {
-    return `${origin}/staff`;
+    return `${origin}/auth/callback?next=/staff`;
   }
   const primary = Array.from(allowed)[0];
-  return primary ? `${primary}/staff` : undefined;
+  return primary ? `${primary}/auth/callback?next=/staff` : undefined;
 }
 
 Deno.serve(async (req: Request) => {

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { buildAppUrl } from '@/lib/appUrl';
 import {
   ALL_ACTIONS,
   hasRolePermission,
@@ -134,8 +135,7 @@ export function OneTimeCredentialsModal({ credentials, onClose }) {
 
   if (!credentials) return null;
 
-  const staffPortalUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/staff/login` : '/staff/login';
+  const staffPortalUrl = buildAppUrl('/staff/login');
 
   async function handleCopy(text, field) {
     try {

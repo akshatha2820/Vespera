@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { buildAppUrl } from '@/lib/appUrl';
 import { hasGrantedPermission, validateStaffPasswordStrength } from '@/lib/rbac';
 import { AuthContext } from '@/hooks/useAuth';
 import { ensureCustomerProfile } from '@/services/storefrontService';
@@ -55,10 +56,7 @@ export function AuthProvider({ children }) {
     const safePath = String(redirectPath || '/sign-in').startsWith('/')
       ? redirectPath
       : `/${redirectPath}`;
-    const redirectTo =
-      typeof window !== 'undefined' && window.location?.origin
-        ? `${window.location.origin}${safePath}`
-        : undefined;
+    const redirectTo = buildAppUrl(`/auth/callback?next=${encodeURIComponent(safePath)}`);
     const { error } = await supabase.auth.resetPasswordForEmail(
       cleanEmail,
       redirectTo ? { redirectTo } : undefined
@@ -308,6 +306,7 @@ export function AuthProvider({ children }) {
         email: email.trim().toLowerCase(),
         password,
         options: {
+          emailRedirectTo: buildAppUrl('/auth/callback?next=/sign-in'),
           data: {
             full_name: fullName.trim() || undefined,
             phone: phone.trim() || undefined,
@@ -337,7 +336,10 @@ export function AuthProvider({ children }) {
     setSessionError(null);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: false },
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: buildAppUrl('/auth/callback?next=/login'),
+      },
     });
     return { error: formatAuthError(error) };
   }, []);
@@ -349,7 +351,10 @@ export function AuthProvider({ children }) {
     setSessionError(null);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: buildAppUrl('/auth/callback?next=/account'),
+      },
     });
     return { error: formatAuthError(error) };
   }, []);

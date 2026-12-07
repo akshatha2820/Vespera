@@ -1,7 +1,9 @@
 # PROJECT_CONTEXT.md
 
-## 1. Phase 1 Scope
-**Vespera** is a single-brand Indian D2C luxury fragrance brand. Phase 1 implements the **Complete Admin Panel** and **Consolidated Supabase Database** (`database/database_setup.sql`), excluding the customer-facing storefront, separate Staff Panel, Razorpay gateway integration, and courier APIs.
+## 1. Current Scope
+**Vespera** is a single-brand Indian D2C luxury fragrance brand built with React 19 + Vite + pure JavaScript (`.js`/`.jsx`) + Tailwind CSS + Supabase.
+- **Completed:** Phase 1 (Admin Studio + 45-table consolidated schema), Phase 2 (Customer Storefront + India COD checkout + server quote/tracking RPCs), and Phase 3 (Staff Portal `/staff/*`, `manage-staff` Edge Function, 60 tables across `database/database_setup.sql` Sections `1–52`, RBAC, shipments, tasks, tickets, plus auth recovery/mega-menu/`Staff Panel` enhancements).
+- **Active:** **Phase 5 (`P0–P9`)** — Razorpay payments & webhooks, full GST engine & effective-dated rates, immutable gap-free PDF invoices & credit notes, transactional email outbox, shipping/pincode availability, and production domain/CSP configuration. Razorpay remains behind feature adapter until P4–P9 & owner test-mode sign-off.
 
 ## 2. Technology Stack
 - **Frontend:** React 19 + Vite + JavaScript (`.js`/`.jsx`) + Tailwind CSS

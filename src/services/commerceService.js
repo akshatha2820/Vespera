@@ -4,6 +4,7 @@ import {
   requireSupabase,
   uploadStorageObject,
 } from '@/lib/supabase';
+import { buildAppUrl } from '@/lib/appUrl';
 import { validateImageFile } from '@/utils/validation';
 import { logAdminAction } from './catalogueService';
 
@@ -451,7 +452,7 @@ export async function inviteStaffMember({
     confirmCustomerConversion,
     notes: notes || null,
     overrides,
-    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
+    redirectTo: buildAppUrl('/auth/callback?next=/staff'),
   });
 }
 
@@ -465,7 +466,7 @@ export async function createStaffWithTempPassword({
   notes = null,
   overrides = [],
 }) {
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined;
+  const redirectTo = buildAppUrl('/staff');
   try {
     return await invokeManageStaff({
       action: 'create_with_password',
@@ -504,7 +505,7 @@ export async function createStaffWithTempPassword({
       password: temporaryPassword,
       options: {
         data: { full_name: fullName.trim() },
-        ...(redirectTo ? { emailRedirectTo: `${redirectTo}/login` } : {}),
+        emailRedirectTo: buildAppUrl('/auth/callback?next=/staff/login'),
       },
     });
     if (signUpErr) throw signUpErr;
@@ -540,12 +541,12 @@ export async function createStaffWithTempPassword({
 }
 
 export async function resendStaffInvite(userId) {
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/staff/login` : undefined;
+  const redirectTo = buildAppUrl('/auth/callback?next=/staff/login');
   try {
     return await invokeManageStaff({
       action: 'resend_invite',
       userId,
-      redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/staff` : undefined,
+      redirectTo: buildAppUrl('/staff'),
     });
   } catch (err) {
     if (!isManageStaffUnavailableError(err)) throw err;
@@ -592,8 +593,7 @@ export async function resetStaffTempPassword(userId, mode = 'temp_password') {
     if (markErr) throw markErr;
     await client.rpc('revoke_staff_sessions', { p_user_id: userId }).catch(() => null);
 
-    const redirectTo =
-      typeof window !== 'undefined' ? `${window.location.origin}/staff/login` : undefined;
+    const redirectTo = buildAppUrl('/auth/callback?next=/staff/login');
     const { error: resetErr } = await client.auth.resetPasswordForEmail(
       staffEmail,
       redirectTo ? { redirectTo } : undefined,

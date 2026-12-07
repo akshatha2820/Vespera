@@ -68,6 +68,9 @@ const AccountReviewsPage = lazy(() =>
 const LazyLoginPage = lazy(() =>
   import('@/pages/LoginPage').then((mod) => ({ default: mod.LoginPage })),
 );
+const LazyAuthCallbackPage = lazy(() =>
+  import('@/pages/AuthCallbackPage').then((mod) => ({ default: mod.AuthCallbackPage })),
+);
 const LazyAdminRoutes = lazy(() => import('@/AdminRoutes'));
 const LazyStaffRoutes = lazy(() => import('@/pages/staff/StaffPortalPages'));
 
@@ -133,7 +136,8 @@ export function App() {
                         <Route path="*" element={<NotFoundPage />} />
                       </Route>
 
-                      {/* Lazy-loaded Admin Portal (separate chunk; shoppers never download this) */}
+                      {/* Lazy-loaded Auth Callback, Admin & Staff Portals */}
+                      <Route path="/auth/callback" element={<LazyAuthCallbackPage />} />
                       <Route
                         path="/login"
                         element={
