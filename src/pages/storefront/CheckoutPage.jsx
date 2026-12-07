@@ -1,19 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Lock, MapPin, ShieldCheck, Tag, Truck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, CreditCard, Lock, MapPin, ShieldCheck, Tag, Truck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCart } from '@/hooks/useCart';
+import { useOnlinePaymentFlow } from '@/hooks/useOnlinePaymentFlow';
 import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { useToast } from '@/hooks/useToast';
 import { AddressSchema, EmailSchema, OptionalGstinSchema } from '@/lib/schemas';
-import { getAvailablePaymentMethods } from '@/lib/paymentAdapter';
+import {
+  createOnlineOrderReservation,
+  getAvailablePaymentMethods,
+  isOnlinePaymentEnabled,
+} from '@/lib/paymentAdapter';
 import { INDIAN_STATES } from '@/utils/indianStates';
 import { formatPrice } from '@/utils/price';
 import {
   calculateStorefrontQuote,
+  cancelPendingOnlineOrder,
   fetchCustomerAddresses,
+  fetchCustomerOrderDetail,
   placeCodOrder,
+  trackOrderPublic,
 } from '@/services/storefrontService';
+import { OnlinePaymentStatusPanel } from '@/components/storefront/OnlinePaymentStatusPanel';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
 import { StoreButton } from '@/components/storefront/StoreButton';
 
@@ -29,10 +38,22 @@ function makeIdempotencyKey() {
  */
 export function CheckoutPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, customerProfile } = useAuth();
   const { items, couponCode, setCouponCode, clearCart } = useCart();
-  const { indianStates, store } = useStoreConfig();
+  const { indianStates, store, paymentOptions, brand } = useStoreConfig();
   const { pushToast } = useToast();
+
+  const storeConfigSlice = useMemo(() => ({ payment_options: paymentOptions }), [paymentOptions]);
+  const onlineEnabled = isOnlinePaymentEnabled(storeConfigSlice);
+  const allPaymentMethods = useMemo(
+    () => getAvailablePaymentMethods(storeConfigSlice),
+    [storeConfigSlice],
+  );
+  const paymentMethods = useMemo(
+    () => allPaymentMethods.filter((pm) => pm.id === 'cod' || pm.isConfigured),
+    [allPaymentMethods],
+  );
 
   const stateOptions = indianStates.length
     ? indianStates.map((s) => s.name)
@@ -69,7 +90,111 @@ export function CheckoutPage() {
   const [quoteError, setQuoteError] = useState(null);
   const [formError, setFormError] = useState(null);
   const [placing, setPlacing] = useState(false);
-  const [idempotencyKey] = useState(() => makeIdempotencyKey());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => makeIdempotencyKey());
+  const [pendingOnlineOrder, setPendingOnlineOrder] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem('vespera_active_online_order');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleFetchOrderStatus = useCallback(
+    async (ctx) => {
+      const ordNum = ctx?.orderNumber || pendingOnlineOrder?.order_number;
+      const gTok = ctx?.guestToken ?? pendingOnlineOrder?.guest_access_token;
+      if (!ordNum) return null;
+      if (gTok) {
+        return trackOrderPublic({ orderNumber: ordNum, token: gTok });
+      }
+      if (user) {
+        return fetchCustomerOrderDetail(ordNum);
+      }
+      return null;
+    },
+    [pendingOnlineOrder, user],
+  );
+
+  const handleOnlineConfirmed = useCallback(
+    (_confirmRes, ctx) => {
+      const baseReceipt = pendingOnlineOrder || {};
+      const ordNum = ctx?.orderNumber || baseReceipt.order_number;
+      if (!ordNum) return;
+      const finalReceipt = {
+        ...baseReceipt,
+        order_id: ctx?.orderId || baseReceipt.order_id,
+        order_number: ordNum,
+        guest_access_token: ctx?.guestToken ?? baseReceipt.guest_access_token ?? null,
+        payment_method: 'razorpay',
+        payment_status: 'paid',
+      };
+      try {
+        window.sessionStorage.setItem(
+          `vespera_last_order_${ordNum}`,
+          JSON.stringify(finalReceipt),
+        );
+        window.sessionStorage.removeItem('vespera_active_online_order');
+      } catch {
+        // Ignore storage errors
+      }
+      setPendingOnlineOrder(null);
+      clearCart();
+      navigate(`/order-confirmed/${encodeURIComponent(ordNum)}`, { state: finalReceipt });
+    },
+    [clearCart, navigate, pendingOnlineOrder],
+  );
+
+  const paymentFlow = useOnlinePaymentFlow({
+    reservationExpiresAt: pendingOnlineOrder?.reservation_expires_at || null,
+    onFetchOrderStatus: handleFetchOrderStatus,
+    onConfirmed: handleOnlineConfirmed,
+    enabledMethods: paymentOptions?.enabled_methods || null,
+    brandName: brand?.brand_name || 'Vespera',
+  });
+
+  // Keep payment method aligned with enabled methods
+  useEffect(() => {
+    const codAllowedNow = quote ? Boolean(quote.cod_available) : true;
+    if (paymentMethod === 'razorpay' && !onlineEnabled) {
+      setPaymentMethod('cod');
+    } else if (paymentMethod === 'cod' && !codAllowedNow && onlineEnabled) {
+      setPaymentMethod('razorpay');
+    }
+  }, [onlineEnabled, paymentMethod, quote]);
+
+  // Verify redirect callback return (?verify_order=...&razorpay_payment_id=...)
+  useEffect(() => {
+    const verifyOrderId = searchParams.get('verify_order');
+    const rzpPaymentId = searchParams.get('razorpay_payment_id');
+    const rzpOrderId = searchParams.get('razorpay_order_id');
+    const rzpSignature = searchParams.get('razorpay_signature');
+    if (!verifyOrderId) return;
+
+    const guestTok =
+      pendingOnlineOrder?.order_id === verifyOrderId
+        ? pendingOnlineOrder.guest_access_token
+        : null;
+
+    setSearchParams({}, { replace: true });
+    if (rzpPaymentId && rzpOrderId && rzpSignature) {
+      void paymentFlow.verifyPayment({
+        orderId: verifyOrderId,
+        orderNumber: pendingOnlineOrder?.order_number,
+        razorpayOrderId: rzpOrderId,
+        razorpayPaymentId: rzpPaymentId,
+        razorpaySignature: rzpSignature,
+        guestToken: guestTok,
+      });
+    } else if (pendingOnlineOrder?.order_id === verifyOrderId) {
+      paymentFlow.setPhase('pending');
+      paymentFlow.startPolling({
+        orderId: verifyOrderId,
+        orderNumber: pendingOnlineOrder.order_number,
+        guestToken: guestTok,
+      });
+    }
+  }, [paymentFlow, pendingOnlineOrder, searchParams, setSearchParams]);
 
   // Pre-fill signed-in patron profile and saved addresses
   useEffect(() => {
@@ -168,6 +293,98 @@ export function CheckoutPage() {
     pushToast(message, 'error');
   }
 
+  async function refreshQuoteSafe(methodOverride = paymentMethod) {
+    try {
+      const latest = await calculateStorefrontQuote({
+        items: items.map((x) => ({ variant_id: x.variant_id, quantity: x.quantity })),
+        couponCode: couponCode || null,
+        shippingState: stateName || null,
+        pincode: pincode || null,
+        paymentMethod: methodOverride,
+      });
+      setQuote(latest);
+    } catch {
+      // Ignore refresh error
+    }
+  }
+
+  async function handleRetryOnlinePayment() {
+    if (!pendingOnlineOrder) return;
+    setFormError(null);
+    setPlacing(true);
+    try {
+      await paymentFlow.launchCheckout({
+        orderId: pendingOnlineOrder.order_id,
+        orderNumber: pendingOnlineOrder.order_number,
+        guestToken: pendingOnlineOrder.guest_access_token || null,
+        reservationExpiresAt: pendingOnlineOrder.reservation_expires_at || null,
+      });
+    } catch (err) {
+      failCheckout(err.message || 'Unable to launch Razorpay checkout.');
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  async function handleCancelPendingOnline(nextMethod = null) {
+    if (!pendingOnlineOrder) return;
+    setPlacing(true);
+    try {
+      const res = await cancelPendingOnlineOrder({
+        orderNumber: pendingOnlineOrder.order_number,
+        token: pendingOnlineOrder.guest_access_token || null,
+        reason:
+          nextMethod === 'cod'
+            ? 'Customer switched from unpaid Razorpay order to Cash on Delivery.'
+            : 'Customer cancelled unpaid online checkout.',
+      });
+      if (res?.status === 'already_paid') {
+        handleOnlineConfirmed(res, {
+          orderId: pendingOnlineOrder.order_id,
+          orderNumber: pendingOnlineOrder.order_number,
+          guestToken: pendingOnlineOrder.guest_access_token || null,
+        });
+        return;
+      }
+      try {
+        window.sessionStorage.removeItem('vespera_active_online_order');
+      } catch {
+        // Ignore storage error
+      }
+      setPendingOnlineOrder(null);
+      paymentFlow.setPhase('idle');
+      paymentFlow.setFailureReason(null);
+      paymentFlow.setStatusMessage(null);
+      setIdempotencyKey(makeIdempotencyKey());
+      if (nextMethod === 'cod') {
+        setPaymentMethod('cod');
+        pushToast('Previous online hold released. You can now complete your Cash on Delivery order.', 'info');
+        await refreshQuoteSafe('cod');
+      } else {
+        pushToast('Pending online order cancelled and stock hold released.', 'info');
+        await refreshQuoteSafe();
+      }
+    } catch (err) {
+      failCheckout(err.message || 'Unable to cancel pending online order.');
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  function handleReplaceExpiredOrder() {
+    try {
+      window.sessionStorage.removeItem('vespera_active_online_order');
+    } catch {
+      // Ignore storage error
+    }
+    setPendingOnlineOrder(null);
+    paymentFlow.setPhase('idle');
+    paymentFlow.setFailureReason(null);
+    paymentFlow.setStatusMessage(null);
+    setIdempotencyKey(makeIdempotencyKey());
+    void refreshQuoteSafe();
+  }
+
   async function handlePlaceOrder(e) {
     e.preventDefault();
     if (items.length === 0) return;
@@ -216,8 +433,73 @@ export function CheckoutPage() {
       billingPayload = parsedBilling.data;
     }
 
-    if (paymentMethod !== 'cod') {
-      failCheckout('Please select Cash on Delivery. Online payment is not yet active.');
+    if (paymentMethod === 'razorpay') {
+      if (!onlineEnabled) {
+        failCheckout('Online payment is not enabled yet. Please select Cash on Delivery.');
+        return;
+      }
+      if (quote && Number(quote.grand_total || 0) <= 0) {
+        failCheckout('Zero-value orders cannot be sent to Razorpay.');
+        return;
+      }
+
+      if (pendingOnlineOrder && paymentFlow.phase !== 'expired') {
+        await handleRetryOnlinePayment();
+        return;
+      }
+
+      setPlacing(true);
+      try {
+        const res = await createOnlineOrderReservation({
+          idempotencyKey,
+          quoteHash: quote?.quote_hash || null,
+          customer: {
+            email: parsedEmail.data,
+            full_name: parsedShipping.data.recipient_name,
+            phone: parsedShipping.data.phone,
+            gstin: parsedGstin.data || null,
+          },
+          shippingAddress: parsedShipping.data,
+          billingAddress: billingPayload,
+          items: items.map((x) => ({ variant_id: x.variant_id, quantity: x.quantity })),
+          couponCode: couponCode || null,
+          notes: orderNotes.trim() || null,
+        });
+
+        const receipt = {
+          order_number: res.order_number,
+          order_id: res.order_id,
+          total_amount: res.total_amount,
+          guest_access_token: res.guest_access_token || null,
+          reservation_expires_at: res.reservation_expires_at || null,
+          payment_method: 'razorpay',
+          payment_status: 'pending',
+          email: parsedEmail.data,
+          placed_at: new Date().toISOString(),
+        };
+        setPendingOnlineOrder(receipt);
+        try {
+          window.sessionStorage.setItem(
+            `vespera_last_order_${res.order_number}`,
+            JSON.stringify(receipt),
+          );
+          window.sessionStorage.setItem('vespera_active_online_order', JSON.stringify(receipt));
+        } catch {
+          // Ignore storage errors
+        }
+
+        await paymentFlow.launchCheckout({
+          orderId: res.order_id,
+          orderNumber: res.order_number,
+          guestToken: res.guest_access_token || null,
+          reservationExpiresAt: res.reservation_expires_at || null,
+        });
+      } catch (err) {
+        failCheckout(err.message || 'Unable to start online payment. Please review your summary.');
+        await refreshQuoteSafe('razorpay');
+      } finally {
+        setPlacing(false);
+      }
       return;
     }
 
@@ -258,6 +540,7 @@ export function CheckoutPage() {
           `vespera_last_order_${res.order_number}`,
           JSON.stringify(receipt),
         );
+        window.sessionStorage.removeItem('vespera_active_online_order');
       } catch {
         // Ignore storage errors
       }
@@ -266,19 +549,7 @@ export function CheckoutPage() {
       navigate(`/order-confirmed/${encodeURIComponent(res.order_number)}`, { state: receipt });
     } catch (err) {
       failCheckout(err.message || 'Unable to place order. Please review your summary.');
-      // Refresh quote cleanly in case stock/prices changed
-      try {
-        const latest = await calculateStorefrontQuote({
-          items: items.map((x) => ({ variant_id: x.variant_id, quantity: x.quantity })),
-          couponCode: couponCode || null,
-          shippingState: stateName || null,
-          pincode: pincode || null,
-          paymentMethod,
-        });
-        setQuote(latest);
-      } catch {
-        // Ignore refresh error
-      }
+      await refreshQuoteSafe('cod');
     } finally {
       setPlacing(false);
     }
@@ -295,8 +566,9 @@ export function CheckoutPage() {
     );
   }
 
-  const paymentMethods = getAvailablePaymentMethods();
   const codAllowed = quote ? Boolean(quote.cod_available) : true;
+  const zeroValueOnlineBlocked =
+    paymentMethod === 'razorpay' && quote && Number(quote.grand_total || 0) <= 0;
 
   return (
     <section className="mx-auto max-w-[1280px] px-5 md:px-8 xl:px-16 py-10 md:py-14 space-y-8">
@@ -589,6 +861,17 @@ export function CheckoutPage() {
             <div className="space-y-3">
               {paymentMethods.map((pm) => {
                 const disabled = pm.id === 'razorpay' ? !pm.isConfigured : !codAllowed;
+                const enabledLabels =
+                  pm.id === 'razorpay' && paymentOptions?.enabled_methods
+                    ? [
+                        paymentOptions.enabled_methods.upi !== false && 'UPI',
+                        paymentOptions.enabled_methods.card !== false && 'Cards',
+                        paymentOptions.enabled_methods.netbanking !== false && 'Netbanking',
+                        paymentOptions.enabled_methods.wallet !== false && 'Wallets',
+                      ]
+                        .filter(Boolean)
+                        .join(', ')
+                    : null;
                 return (
                   <label
                     key={pm.id}
@@ -609,7 +892,9 @@ export function CheckoutPage() {
                     />
                     <div className="space-y-0.5">
                       <p className="text-sm font-semibold text-sf-ink-900">{pm.label}</p>
-                      <p className="text-xs text-sf-ink-600">{pm.description}</p>
+                      <p className="text-xs text-sf-ink-600">
+                        {enabledLabels ? `Powered by Razorpay · ${enabledLabels}` : pm.description}
+                      </p>
                       {pm.id === 'cod' && !codAllowed && (
                         <p className="text-xs font-medium text-semantic-error">
                           Cash on Delivery is currently disabled in active shipping rules.
@@ -620,6 +905,29 @@ export function CheckoutPage() {
                 );
               })}
             </div>
+
+            {pendingOnlineOrder && paymentFlow.phase !== 'idle' && (
+              <OnlinePaymentStatusPanel
+                state={paymentFlow.phase}
+                orderNumber={pendingOnlineOrder.order_number}
+                failureReason={paymentFlow.failureReason}
+                statusMessage={paymentFlow.statusMessage}
+                hold={paymentFlow.hold}
+                busy={placing}
+                canSwitchToCod={codAllowed}
+                onRetry={() => void handleRetryOnlinePayment()}
+                onRefreshStatus={() =>
+                  void paymentFlow.startPolling({
+                    orderId: pendingOnlineOrder.order_id,
+                    orderNumber: pendingOnlineOrder.order_number,
+                    guestToken: pendingOnlineOrder.guest_access_token || null,
+                  })
+                }
+                onSwitchToCod={() => void handleCancelPendingOnline('cod')}
+                onCancelOrder={() => void handleCancelPendingOnline(null)}
+                onReplaceOrder={handleReplaceExpiredOrder}
+              />
+            )}
           </div>
         </div>
 
@@ -834,7 +1142,7 @@ export function CheckoutPage() {
             </p>
           )}
 
-          {!codAllowed && (
+          {paymentMethod === 'cod' && !codAllowed && (
             <p
               role="alert"
               className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
@@ -843,6 +1151,19 @@ export function CheckoutPage() {
               <span>
                 Cash on Delivery is currently disabled in Store Shipping Settings. Enable COD in
                 Admin → Shipping to accept orders.
+              </span>
+            </p>
+          )}
+
+          {zeroValueOnlineBlocked && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-sm border border-semantic-error/30 bg-semantic-error/10 p-3 text-xs text-semantic-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Zero-value orders do not require online payment. Select Cash on Delivery or adjust
+                your promo code.
               </span>
             </p>
           )}
@@ -871,17 +1192,35 @@ export function CheckoutPage() {
             type="submit"
             fullWidth
             size="lg"
-            loading={placing}
+            loading={
+              placing ||
+              paymentFlow.phase === 'creating' ||
+              paymentFlow.phase === 'verifying'
+            }
             disabled={
-              !codAllowed ||
+              (paymentMethod === 'cod' ? !codAllowed : !onlineEnabled) ||
+              zeroValueOnlineBlocked ||
               quote?.place_of_supply_supported === false ||
               Boolean(quote?.has_stock_issue) ||
               Boolean(quote?.maintenance_mode) ||
               Boolean(quoteError)
             }
           >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            <span>Place Cash on Delivery Order</span>
+            {paymentMethod === 'razorpay' ? (
+              <>
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {pendingOnlineOrder && paymentFlow.phase !== 'expired'
+                    ? 'Resume Online Payment'
+                    : 'Pay Online Securely'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Lock className="h-4 w-4" aria-hidden="true" />
+                <span>Place Cash on Delivery Order</span>
+              </>
+            )}
           </StoreButton>
 
           <p className="flex items-center justify-center gap-1.5 text-xs text-sf-ink-400">

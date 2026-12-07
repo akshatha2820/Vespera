@@ -10,7 +10,7 @@ Frontend `.env` / `.env.local`:
 
 ## 2. Manual Database Execution
 - Baseline Phases 1–3 (`Sections 1–52`): [database_setup.sql](file:///c:/Vespera/database/database_setup.sql).
-- Phase 5 Migration (`Sections 53–62`): execute standalone files in order per [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md): [phase5_step1_enums.sql](file:///c:/Vespera/database/phase5_step1_enums.sql) -> [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_step2_sections_53_60.sql) -> [phase5_step3_sections_61_62.sql](file:///c:/Vespera/database/phase5_step3_sections_61_62.sql) -> [phase5_verify.sql](file:///c:/Vespera/database/phase5_verify.sql).
+- Phase 5 Migration (`Sections 53–63`): execute standalone files in order per [PHASE5_SETUP_GUIDE.md](file:///c:/Vespera/docs/PHASE5_SETUP_GUIDE.md): [phase5_step1_enums.sql](file:///c:/Vespera/database/phase5_step1_enums.sql) -> [phase5_step2_sections_53_60.sql](file:///c:/Vespera/database/phase5_step2_sections_53_60.sql) -> [phase5_step3_sections_61_62.sql](file:///c:/Vespera/database/phase5_step3_sections_61_62.sql) -> [phase5_step4_section_63.sql](file:///c:/Vespera/database/phase5_step4_section_63.sql) -> [phase5_verify.sql](file:///c:/Vespera/database/phase5_verify.sql).
 
 ## 3. Supabase Auth & Edge Functions (`manage-staff` + Razorpay Payment Functions)
 - Sources:

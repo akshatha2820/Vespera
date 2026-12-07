@@ -1,6 +1,6 @@
 # FILE_MAP.md
 
-- `database/`: `database_setup.sql` (`Sections 1–52` Phases 1–3 baseline), `phase5_step1_enums.sql` (Phase 5 Run 1 enums), `phase5_step2_sections_53_60.sql` (Phase 5 Run 2 `Sections 53–60`), `phase5_step3_sections_61_62.sql` (Phase 5 Run 3 `Sections 61–62` P4 reservations & rate limits), `phase5_verify.sql` (verification queries)
+- `database/`: `database_setup.sql` (`Sections 1–52` Phases 1–3 baseline), `phase5_step1_enums.sql` (Phase 5 Run 1 enums), `phase5_step2_sections_53_60.sql` (Phase 5 Run 2 `Sections 53–60`), `phase5_step3_sections_61_62.sql` (Phase 5 Run 3 `Sections 61–62` P4 reservations & rate limits), `phase5_step4_section_63.sql` (Phase 5 Run 4 `Section 63` P5 tracking & unpaid order release), `phase5_verify.sql` (verification queries)
 - `docs/SUPABASE_MANUAL_SETUP.md`, `docs/PHASE2_AUDIT.md`, `docs/PHASE2_SETUP_GUIDE.md`, `docs/PHASE2_DB_VERIFICATION.md`, `docs/PHASE3_AUDIT.md`, `docs/PHASE3_SETUP_GUIDE.md`, `docs/PHASE3_PERMISSION_TESTS.md`, `docs/STAFF_CREATION_DIAGNOSIS.md`, `docs/STAFF_CREATION_SETUP_GUIDE.md`, `docs/PHASE5_AUDIT.md`, `docs/PHASE5_SETUP_GUIDE.md`
 - `public/`: `robots.txt`, `sitemap.xml`, `assets/`
 - `package.json`, `vite.config.js`, `vercel.json`, `tailwind.config.js`, `eslint.config.js`, `.prettierrc`, `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `index.html`
@@ -8,10 +8,10 @@
 - `src/lib/`: `appUrl.js`, `supabase.js`, `rbac.js`, `queryCache.js`, `schemas.js`, `paymentAdapter.js`
 - `src/utils/`: `format.js`, `price.js`, `gst.js`, `validation.js`, `indianStates.js`, `search.js`
 - `src/context/`: `AuthContext.jsx`, `StoreConfigContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `ToastContext.jsx`
-- `src/hooks/`: `useAuth.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`
+- `src/hooks/`: `useAuth.js`, `useToast.js`, `storefrontContexts.js`, `useStoreConfig.js`, `useCart.js`, `useWishlist.js`, `useOnlinePaymentFlow.js`
 - `src/components/auth/`: `ProtectedRoute.jsx`, `CustomerProtectedRoute.jsx`
 - `src/components/layout/`: `AdminLayout.jsx`, `StaffLayout.jsx`
-- `src/components/storefront/`: `ArchFrame.jsx`, `WaveEdge.jsx`, `StoreButton.jsx`, `SectionHeader.jsx`, `RouteMeta.jsx`, `ScrollToTop.jsx`, `ErrorBoundary.jsx`, `StoreLayout.jsx`, `ProductCard.jsx`, `SearchOverlay.jsx`, `MiniCartDrawer.jsx`
+- `src/components/storefront/`: `ArchFrame.jsx`, `WaveEdge.jsx`, `StoreButton.jsx`, `SectionHeader.jsx`, `RouteMeta.jsx`, `ScrollToTop.jsx`, `ErrorBoundary.jsx`, `StoreLayout.jsx`, `ProductCard.jsx`, `SearchOverlay.jsx`, `MiniCartDrawer.jsx`, `OnlinePaymentStatusPanel.jsx`
 - `src/components/ui/`: `Badge.jsx`, `statusTone.js`, `Button.jsx`, `Card.jsx`, `DataTable.jsx`, `FormFields.jsx`, `Modal.jsx`, `PageHeader.jsx`, `index.js`
 - `src/services/`: `storefrontService.js`, `catalogueService.js`, `operationsService.js`, `commerceService.js`, `staffService.js`
 - `src/pages/`: `AuthCallbackPage.jsx`, `LoginPage.jsx`, `NotFoundPage.jsx`
@@ -20,4 +20,4 @@
 - `src/components/admin/`: `StaffLifecycleModals.jsx`
 - `src/pages/staff/`: `StaffPortalPages.jsx`, `StaffDashboardPage.jsx`, `StaffProfilePage.jsx`, `StaffNotificationsPage.jsx`, `StaffOrdersPage.jsx`, `StaffInventoryPage.jsx`, `StaffProductsPage.jsx`, `StaffCustomersPage.jsx`, `StaffSupportTicketsPage.jsx`, `StaffTasksPage.jsx`, `StaffActivityPage.jsx`, `StaffReportsPage.jsx`
 - `supabase/functions/`: `_shared/edgeUtils.ts`, `manage-staff/index.ts`, `create-payment/index.ts`, `verify-payment/index.ts`, `razorpay-webhook/index.ts`, `reconcile-payments/index.ts`, `refund-payment/index.ts`
-- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `phase5_p3_gst_engine.test.jsx`, `phase5_p4_razorpay_backend.test.js`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`
+- `tests/`: `setup.js`, `database_sql.test.js`, `rbac.test.js`, `validation_and_format.test.js`, `admin_ui.test.jsx`, `auth_resilience.test.jsx`, `auth_recovery_and_checkout_fixes.test.jsx`, `phase5_p1_urls_auth.test.jsx`, `phase5_p3_gst_engine.test.jsx`, `phase5_p4_razorpay_backend.test.js`, `phase5_p5_customer_razorpay.test.jsx`, `staff_creation_s1.test.jsx`, `staff_creation_s2.test.jsx`, `staff_creation_s3.test.jsx`, `staff_edge_fallback.test.js`, `staff_panel_phase3.test.jsx`, `storefront_foundation.test.jsx`, `storefront_catalogue.test.jsx`, `storefront_cart_wishlist.test.jsx`, `storefront_account.test.jsx`, `storefront_checkout_tracking.test.jsx`, `storefront_reviews_content.test.jsx`

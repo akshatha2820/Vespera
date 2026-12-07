@@ -31,6 +31,12 @@ export function StoreConfigProvider({ children }) {
         brand: config?.brand ?? { brand_name: 'Vespera' },
         store: config?.store ?? { store_name: 'Vespera', currency: 'INR' },
         taxConfigured: Boolean(config?.tax_configured),
+        gstRegistrationMode: config?.gst_registration_mode ?? 'unregistered',
+        paymentOptions: config?.payment_options ?? {
+          online_payments_enabled: false,
+          gateway_mode: 'test',
+          enabled_methods: { upi: true, card: true, netbanking: true, wallet: true },
+        },
         shippingRules: config?.shipping_rules ?? [],
         banners: config?.banners ?? [],
         contentSections: config?.content_sections ?? [],

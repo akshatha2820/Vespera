@@ -17,7 +17,11 @@ describe('Consolidated database/database_setup.sql & Phase 5 SQL Integrity & Sec
     path.join(ROOT, 'database/phase5_step3_sections_61_62.sql'),
     'utf8',
   );
-  const combinedSql = `${baseSql}\n${p5Enums}\n${p5Setup}\n${p5P4Sql}`;
+  const p5P5Sql = fs.readFileSync(
+    path.join(ROOT, 'database/phase5_step4_section_63.sql'),
+    'utf8',
+  );
+  const combinedSql = `${baseSql}\n${p5Enums}\n${p5Setup}\n${p5P4Sql}\n${p5P5Sql}`;
 
   it('keeps database_setup.sql cleanly at 52 sections and Phase 5 in Sections 53–60 without DROP TABLE/SCHEMA', () => {
     for (let i = 1; i <= 52; i += 1) {
@@ -96,6 +100,9 @@ describe('Consolidated database/database_setup.sql & Phase 5 SQL Integrity & Sec
     expect(p5Setup).toContain('WITH (security_invoker = true)');
     expect(p5Setup).toContain('GRANT EXECUTE ON FUNCTION public.confirm_online_payment_atomic');
     expect(p5Setup).toContain('TO service_role');
+    expect(p5P5Sql).toContain('cancel_pending_online_order');
+    expect(p5P5Sql).toContain('payment_detail');
+    expect(p5P5Sql).toContain('reservation_expires_at');
     expect(p5Verify).toContain('n.oid = p.pronamespace');
     expect(combinedSql).not.toMatch(/rzp_live_|webhook_secret\s*=|key_secret\s*=/i);
   });

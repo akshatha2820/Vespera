@@ -263,3 +263,21 @@ supabase functions deploy razorpay-webhook --no-verify-jwt
   supabase functions logs reconcile-payments
   supabase functions logs refund-payment
   ```
+
+
+---
+
+## Milestone P5 — Customer Razorpay Checkout UI, Polling & Test-Mode Verification
+
+### 1. Execute SQL Section `63` in Supabase SQL Editor
+Run after `phase5_step1_enums.sql`, `phase5_step2_sections_53_60.sql`, and `phase5_step3_sections_61_62.sql`:
+- [phase5_step4_section_63.sql](file:///c:/Vespera/database/phase5_step4_section_63.sql) — upgrades `track_order_public()` with `order_id`, `reservation_expires_at`, GST breakdown snapshots, safe `payment_detail`, and `refunds`, and adds `cancel_pending_online_order()` so customers can safely release unpaid reservations when cancelling or switching to COD.
+
+### 2. Enable Online Payments in Test Mode & Run E2E Checks
+1. Ensure all 6 Edge Functions are deployed and **Test Mode** keys (`rzp_test_*`) + `RAZORPAY_WEBHOOK_SECRET` are set (Step P4 above).
+2. In **Admin → Store & Payment Settings (`/admin/settings`)**, enable **Online Razorpay Checkout** (`online_payments_enabled = true`, Gateway Mode = `test`).
+3. Verify the following end-to-end test-mode flows on `https://vespera-nu-nine.vercel.app`:
+   - **Success:** Checkout with Razorpay Test Card / Test UPI → redirects to `/order-confirmed/:orderNumber` with paid confirmation and guest token.
+   - **Cancelled Modal:** Close Razorpay modal → stays in recovery panel (`Payment Window Closed`) with countdown timer → click **Resume Payment** or **Switch to Cash on Delivery**.
+   - **Gateway Failure & Retry:** Trigger Razorpay test failure → see plain-language reason + **Retry Payment** on the same order (without creating duplicate orders).
+   - **Polling Recovery & Account Resume:** Leave payment pending / open `/account/orders/:orderNumber` or `/track-order` within hold window → confirm webhook sync updates status automatically.

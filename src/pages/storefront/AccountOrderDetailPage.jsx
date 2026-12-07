@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Package, Truck } from 'lucide-react';
+import { useOnlinePaymentFlow } from '@/hooks/useOnlinePaymentFlow';
+import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { useToast } from '@/hooks/useToast';
+import { deriveOnlinePaymentUiState } from '@/lib/paymentAdapter';
 import {
+  cancelPendingOnlineOrder,
   fetchCustomerOrderDetail,
   requestOrderCancellation,
   requestOrderReturn,
 } from '@/services/storefrontService';
 import { formatPrice } from '@/utils/price';
+import { OnlinePaymentStatusPanel } from '@/components/storefront/OnlinePaymentStatusPanel';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
 import { StoreButton } from '@/components/storefront/StoreButton';
 
@@ -16,6 +21,8 @@ import { StoreButton } from '@/components/storefront/StoreButton';
  */
 export function AccountOrderDetailPage() {
   const { orderNumber } = useParams();
+  const navigate = useNavigate();
+  const { paymentOptions, brand } = useStoreConfig();
   const { pushToast } = useToast();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -33,6 +40,27 @@ export function AccountOrderDetailPage() {
       setLoading(false);
     }
   }, [orderNumber, pushToast]);
+
+  const fetchOrderSilent = useCallback(async () => {
+    try {
+      const data = await fetchCustomerOrderDetail(orderNumber);
+      if (data) setOrder(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }, [orderNumber]);
+
+  const paymentFlow = useOnlinePaymentFlow({
+    reservationExpiresAt: order?.reservation_expires_at || null,
+    onFetchOrderStatus: fetchOrderSilent,
+    onConfirmed: () => {
+      pushToast('Payment confirmed!', 'success');
+      void fetchOrderSilent();
+    },
+    enabledMethods: paymentOptions?.enabled_methods || null,
+    brandName: brand?.brand_name || 'Vespera',
+  });
 
   useEffect(() => {
     void loadOrder();
@@ -82,6 +110,46 @@ export function AccountOrderDetailPage() {
   const history = (order.order_status_history ?? [])
     .slice()
     .sort((a, b) => new Date(a.changed_at) - new Date(b.changed_at));
+  const derivedPay = deriveOnlinePaymentUiState(order);
+  const activePayState =
+    order.payment_method === 'razorpay'
+      ? paymentFlow.phase !== 'idle' &&
+        (derivedPay.state === 'pending' ||
+          derivedPay.state === 'failed' ||
+          derivedPay.state === 'cancelled' ||
+          paymentFlow.phase === 'confirmed')
+        ? paymentFlow.phase
+        : derivedPay.state
+      : derivedPay.state;
+
+  async function handleResumeOnlinePayment() {
+    setSubmittingAction(true);
+    try {
+      await paymentFlow.launchCheckout({
+        orderId: order.id,
+        orderNumber: order.order_number,
+        guestToken: null,
+        reservationExpiresAt: order.reservation_expires_at || null,
+      });
+    } catch (err) {
+      pushToast(err.message || 'Unable to launch payment checkout.', 'error');
+    } finally {
+      setSubmittingAction(false);
+    }
+  }
+
+  async function handleCancelUnpaidOnline() {
+    setSubmittingAction(true);
+    try {
+      await cancelPendingOnlineOrder({ orderNumber: order.order_number });
+      pushToast('Pending order cancelled and stock reservation released.', 'info');
+      await loadOrder();
+    } catch (err) {
+      pushToast(err.message || 'Unable to cancel pending order.', 'error');
+    } finally {
+      setSubmittingAction(false);
+    }
+  }
 
   return (
     <div className="rounded-md border border-cream-300 bg-cream-50 p-6 sm:p-8 shadow-sf-card space-y-6">
@@ -97,7 +165,8 @@ export function AccountOrderDetailPage() {
           </h1>
           <p className="text-xs text-sf-ink-600">
             Placed on {new Date(order.placed_at).toLocaleString('en-IN')} · Status:{' '}
-            <strong className="capitalize">{order.order_status}</strong>
+            <strong className="capitalize">{String(order.order_status || '').replace(/_/g, ' ')}</strong>
+            {order.payment_status ? ` · Payment: ${order.payment_status}` : ''}
           </p>
         </div>
 
@@ -109,6 +178,34 @@ export function AccountOrderDetailPage() {
           Public Tracker
         </StoreButton>
       </div>
+
+      {(order.payment_method === 'razorpay' || (order.refunds && order.refunds.length > 0)) &&
+        activePayState !== 'confirmed' && (
+          <OnlinePaymentStatusPanel
+            state={activePayState}
+            orderNumber={order.order_number}
+            failureReason={paymentFlow.failureReason || derivedPay.failureReason}
+            statusMessage={paymentFlow.statusMessage}
+            hold={paymentFlow.hold}
+            busy={submittingAction}
+            onRetry={() => void handleResumeOnlinePayment()}
+            onRefreshStatus={() => void fetchOrderSilent()}
+            onCancelOrder={() => void handleCancelUnpaidOnline()}
+            onReplaceOrder={() => navigate('/shop')}
+            refunds={order.refunds || []}
+          />
+        )}
+
+      {order.payment_method === 'razorpay' &&
+        activePayState === 'confirmed' &&
+        (order.refunds?.length > 0 || paymentFlow.statusMessage) && (
+          <OnlinePaymentStatusPanel
+            state="confirmed"
+            orderNumber={order.order_number}
+            statusMessage={paymentFlow.statusMessage}
+            refunds={order.refunds || []}
+          />
+        )}
 
       {/* Carrier Tracking Info */}
       {(order.carrier_name || order.tracking_number) && (
@@ -199,10 +296,45 @@ export function AccountOrderDetailPage() {
                   : formatPrice(order.shipping_amount)}
               </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sf-ink-600">GST</dt>
-              <dd className="tabular-nums">{formatPrice(order.tax_amount)}</dd>
-            </div>
+            {Number(order.igst_amount || 0) > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-sf-ink-600">IGST</dt>
+                <dd className="tabular-nums">{formatPrice(order.igst_amount)}</dd>
+              </div>
+            ) : Number(order.utgst_amount || 0) > 0 ? (
+              <>
+                <div className="flex justify-between">
+                  <dt className="text-sf-ink-600">CGST</dt>
+                  <dd className="tabular-nums">{formatPrice(order.cgst_amount || 0)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-sf-ink-600">UTGST</dt>
+                  <dd className="tabular-nums">{formatPrice(order.utgst_amount)}</dd>
+                </div>
+              </>
+            ) : Number(order.cgst_amount || 0) > 0 || Number(order.sgst_amount || 0) > 0 ? (
+              <>
+                <div className="flex justify-between">
+                  <dt className="text-sf-ink-600">CGST</dt>
+                  <dd className="tabular-nums">{formatPrice(order.cgst_amount || 0)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-sf-ink-600">SGST</dt>
+                  <dd className="tabular-nums">{formatPrice(order.sgst_amount || 0)}</dd>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-between">
+                <dt className="text-sf-ink-600">GST</dt>
+                <dd className="tabular-nums">{formatPrice(order.tax_amount)}</dd>
+              </div>
+            )}
+            {Number(order.round_off_amount || 0) !== 0 && (
+              <div className="flex justify-between">
+                <dt className="text-sf-ink-600">Round-off</dt>
+                <dd className="tabular-nums">{formatPrice(order.round_off_amount)}</dd>
+              </div>
+            )}
             <div className="flex justify-between border-t border-cream-200 pt-2 text-sm font-semibold text-sf-ink-900">
               <dt>Grand Total ({String(order.payment_method || 'cod').toUpperCase()})</dt>
               <dd className="tabular-nums">{formatPrice(order.total_amount)}</dd>

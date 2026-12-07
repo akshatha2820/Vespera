@@ -354,17 +354,30 @@ export async function archiveCustomerAddress(addressId) {
  */
 export async function fetchCustomerOrders() {
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('orders')
-    .select(
-      `
+  const p5Select = `
+      id, order_number, order_status, payment_status, fulfilment_status,
+      payment_method, subtotal_amount, discount_amount, tax_amount,
+      shipping_amount, total_amount, placed_at, shipped_at, delivered_at,
+      reservation_expires_at, needs_payment_review,
+      order_items(id, product_id, variant_id, product_name_snapshot, variant_name_snapshot, quantity, unit_price_snapshot, line_total)
+    `;
+  const baseSelect = `
       id, order_number, order_status, payment_status, fulfilment_status,
       payment_method, subtotal_amount, discount_amount, tax_amount,
       shipping_amount, total_amount, placed_at, shipped_at, delivered_at,
       order_items(id, product_id, variant_id, product_name_snapshot, variant_name_snapshot, quantity, unit_price_snapshot, line_total)
-    `,
-    )
+    `;
+
+  let { data, error } = await supabase
+    .from('orders')
+    .select(p5Select)
     .order('placed_at', { ascending: false });
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ({ data, error } = await supabase
+      .from('orders')
+      .select(baseSelect)
+      .order('placed_at', { ascending: false }));
+  }
   if (error) {
     if (error.code === '42P01') return [];
     throw error;
@@ -374,10 +387,23 @@ export async function fetchCustomerOrders() {
 
 export async function fetchCustomerOrderDetail(orderNumber) {
   if (!supabase || !orderNumber) return null;
-  const { data, error } = await supabase
-    .from('orders')
-    .select(
-      `
+  const p5Select = `
+      id, order_number, customer_name_snapshot, customer_email_snapshot, customer_phone_snapshot,
+      order_status, payment_status, fulfilment_status, payment_method,
+      subtotal_amount, discount_amount, tax_amount, shipping_amount, total_amount,
+      place_of_supply_state, carrier_name, tracking_number, tracking_url,
+      placed_at, shipped_at, delivered_at,
+      cancellation_requested_at, cancel_reason,
+      return_requested_at, return_reason,
+      reservation_expires_at, needs_payment_review,
+      cgst_amount, sgst_amount, utgst_amount, igst_amount, round_off_amount,
+      tax_summary_snapshot,
+      order_items(id, product_id, variant_id, product_name_snapshot, variant_name_snapshot, concentration_snapshot, quantity, mrp_snapshot, unit_price_snapshot, line_total, hsn_snapshot),
+      order_addresses(id, address_type, recipient_name, phone, address_line1, address_line2, city, state, pincode, country),
+      order_payments(id, method, status, amount, currency, created_at),
+      order_status_history(id, previous_status, new_status, note, changed_at)
+    `;
+  const baseSelect = `
       id, order_number, customer_name_snapshot, customer_email_snapshot, customer_phone_snapshot,
       order_status, payment_status, fulfilment_status, payment_method,
       subtotal_amount, discount_amount, tax_amount, shipping_amount, total_amount,
@@ -389,12 +415,53 @@ export async function fetchCustomerOrderDetail(orderNumber) {
       order_addresses(id, address_type, recipient_name, phone, address_line1, address_line2, city, state, pincode, country),
       order_payments(id, method, status, amount, currency, created_at),
       order_status_history(id, previous_status, new_status, note, changed_at)
-    `,
-    )
+    `;
+
+  let { data, error } = await supabase
+    .from('orders')
+    .select(p5Select)
     .eq('order_number', orderNumber)
     .maybeSingle();
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ({ data, error } = await supabase
+      .from('orders')
+      .select(baseSelect)
+      .eq('order_number', orderNumber)
+      .maybeSingle());
+  }
   if (error) throw error;
-  return data ?? null;
+  if (!data) return null;
+
+  let paymentDetail = null;
+  let refunds = [];
+  try {
+    const payRes = await supabase
+      .from('customer_payment_status_v')
+      .select('id, order_id, method, status, amount_paise, currency, paid_at, failure_reason, created_at')
+      .eq('order_id', data.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!payRes.error && payRes.data) paymentDetail = payRes.data;
+  } catch {
+    // Ignore when Phase 5 SQL view is not yet deployed
+  }
+  try {
+    const refRes = await supabase
+      .from('refunds')
+      .select('id, amount_paise, reason, status, created_at, processed_at')
+      .eq('order_id', data.id)
+      .order('created_at', { ascending: false });
+    if (!refRes.error && Array.isArray(refRes.data)) refunds = refRes.data;
+  } catch {
+    // Ignore when Phase 5 SQL refunds table is not yet deployed
+  }
+
+  return {
+    ...data,
+    payment_detail: paymentDetail,
+    refunds,
+  };
 }
 
 export async function fetchCustomerReviews() {
@@ -452,6 +519,17 @@ export async function trackOrderPublic({ orderNumber, token }) {
   });
   if (error) throw error;
   return data ?? null;
+}
+
+export async function cancelPendingOnlineOrder({ orderNumber, token = null, reason = null }) {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.rpc('cancel_pending_online_order', {
+    p_order_number: orderNumber,
+    p_token: token,
+    p_reason: reason || 'Customer cancelled pending online order.',
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function requestOrderCancellation({ orderNumber, reason, token = null }) {

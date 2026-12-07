@@ -1,22 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, ExternalLink, PackageSearch, Truck } from 'lucide-react';
+import { useOnlinePaymentFlow } from '@/hooks/useOnlinePaymentFlow';
+import { useStoreConfig } from '@/hooks/useStoreConfig';
 import { useToast } from '@/hooks/useToast';
+import { deriveOnlinePaymentUiState } from '@/lib/paymentAdapter';
 import { TrackOrderSchema } from '@/lib/schemas';
 import {
+  cancelPendingOnlineOrder,
   requestOrderCancellation,
   requestOrderReturn,
   trackOrderPublic,
 } from '@/services/storefrontService';
 import { formatPrice } from '@/utils/price';
+import { OnlinePaymentStatusPanel } from '@/components/storefront/OnlinePaymentStatusPanel';
 import { RouteMeta } from '@/components/storefront/RouteMeta';
 import { StoreButton } from '@/components/storefront/StoreButton';
 
 /**
- * Token-verified Public Order Tracking + Cancel/Return Request Page (/track-order).
+ * Token-verified Public Order Tracking + Cancel/Return Request + Online Payment Resume Page (/track-order).
  */
 export function TrackOrderPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { paymentOptions, brand } = useStoreConfig();
   const { pushToast } = useToast();
 
   const [orderNumber, setOrderNumber] = useState(searchParams.get('order') || '');
@@ -30,7 +37,7 @@ export function TrackOrderPage() {
 
   const runLookup = useCallback(async (num, tok) => {
     const parsed = TrackOrderSchema.safeParse({ order_number: num, token: tok });
-    if (!parsed.success) return false;
+    if (!parsed.success) return null;
     setLoading(true);
     setNotFound(false);
     try {
@@ -40,15 +47,26 @@ export function TrackOrderPage() {
       });
       setOrder(data);
       setNotFound(!data);
-      return true;
+      return data;
     } catch (err) {
       setOrder(null);
       pushToast(err.message || 'Unable to look up order.', 'error');
-      return false;
+      return null;
     } finally {
       setLoading(false);
     }
   }, [pushToast]);
+
+  const paymentFlow = useOnlinePaymentFlow({
+    reservationExpiresAt: order?.reservation_expires_at || null,
+    onFetchOrderStatus: () => runLookup(order?.order_number || orderNumber, token),
+    onConfirmed: () => {
+      pushToast('Payment confirmed!', 'success');
+      void runLookup(order?.order_number || orderNumber, token);
+    },
+    enabledMethods: paymentOptions?.enabled_methods || null,
+    brandName: brand?.brand_name || 'Vespera',
+  });
 
   useEffect(() => {
     const qOrder = searchParams.get('order');
@@ -107,6 +125,52 @@ export function TrackOrderPage() {
     !order.cancellation_requested_at;
   const canReturn =
     order && order.order_status === 'delivered' && !order.return_requested_at;
+  const derivedPay = deriveOnlinePaymentUiState(order);
+  const activePayState =
+    order?.payment_method === 'razorpay'
+      ? paymentFlow.phase !== 'idle' &&
+        (derivedPay.state === 'pending' ||
+          derivedPay.state === 'failed' ||
+          derivedPay.state === 'cancelled' ||
+          paymentFlow.phase === 'confirmed')
+        ? paymentFlow.phase
+        : derivedPay.state
+      : derivedPay.state;
+
+  async function handleGuestResumePayment() {
+    const ordId = order?.order_id || order?.id;
+    if (!ordId) return;
+    setSubmittingAction(true);
+    try {
+      await paymentFlow.launchCheckout({
+        orderId: ordId,
+        orderNumber: order.order_number,
+        guestToken: token.trim(),
+        reservationExpiresAt: order.reservation_expires_at || null,
+      });
+    } catch (err) {
+      pushToast(err.message || 'Unable to launch payment checkout.', 'error');
+    } finally {
+      setSubmittingAction(false);
+    }
+  }
+
+  async function handleGuestCancelUnpaid() {
+    if (!order) return;
+    setSubmittingAction(true);
+    try {
+      await cancelPendingOnlineOrder({
+        orderNumber: order.order_number,
+        token: token.trim(),
+      });
+      pushToast('Unpaid order cancelled and stock reservation released.', 'info');
+      await runLookup(order.order_number, token.trim());
+    } catch (err) {
+      pushToast(err.message || 'Unable to cancel pending order.', 'error');
+    } finally {
+      setSubmittingAction(false);
+    }
+  }
 
   return (
     <section className="mx-auto max-w-4xl px-5 md:px-8 py-12 space-y-8">
@@ -189,13 +253,40 @@ export function TrackOrderPage() {
             </div>
             <div className="text-right">
               <span className="inline-block rounded-pill bg-forest-800 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-cream-50">
-                {order.order_status}
+                {String(order.order_status || '').replace(/_/g, ' ')}
               </span>
               <p className="mt-1 text-sm font-semibold tabular-nums text-sf-ink-900">
                 {formatPrice(order.total_amount)} ({String(order.payment_method || 'cod').toUpperCase()})
               </p>
             </div>
           </div>
+
+          {order.payment_method === 'razorpay' && activePayState !== 'confirmed' && (
+            <OnlinePaymentStatusPanel
+              state={activePayState}
+              orderNumber={order.order_number}
+              failureReason={paymentFlow.failureReason || derivedPay.failureReason}
+              statusMessage={paymentFlow.statusMessage}
+              hold={paymentFlow.hold}
+              busy={submittingAction}
+              onRetry={() => void handleGuestResumePayment()}
+              onRefreshStatus={() => void runLookup(order.order_number, token)}
+              onCancelOrder={() => void handleGuestCancelUnpaid()}
+              onReplaceOrder={() => navigate('/shop')}
+              refunds={order.refunds || []}
+            />
+          )}
+
+          {order.payment_method === 'razorpay' &&
+            activePayState === 'confirmed' &&
+            (order.refunds?.length > 0 || paymentFlow.statusMessage) && (
+              <OnlinePaymentStatusPanel
+                state="confirmed"
+                orderNumber={order.order_number}
+                statusMessage={paymentFlow.statusMessage}
+                refunds={order.refunds || []}
+              />
+            )}
 
           {(order.carrier_name || order.tracking_number) && (
             <div className="rounded-sm border border-cream-300 bg-white p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
